@@ -16,9 +16,21 @@ import {
   heading,
   max,
   min,
+  height,
+  route,
   startRock,
   endRock,
 } from './path.js';
+const startX = route(0);
+const endX = route(836);
+function groundSurface(x, s) {
+  let h = height(x, s);
+  const dStart = Math.hypot(x - startX, s);
+  if (dStart < 4.5) h = max(h, mix(h, startRock, 1 - ease(1.8, 4.5, dStart)));
+  const dEnd = Math.hypot(x - endX, s - 836);
+  if (dEnd < 4.5) h = max(h, mix(h, endRock, 1 - ease(1.8, 4.5, dEnd)));
+  return h;
+}
 import {
   material,
   stroke,
@@ -276,6 +288,7 @@ export function dancer(scene, u) {
   const flow = ribbons(base, u, surface, outline);
   const qScript = new T.Quaternion();
   const qLive = new T.Quaternion();
+  const qGround = new T.Quaternion();
   const qSpin = new T.Quaternion();
   const qYaw = new T.Quaternion();
   const qPitch = new T.Quaternion();
@@ -291,6 +304,13 @@ export function dancer(scene, u) {
     else if (flight.steerL > 0.05) target = mixPose(target, poses.bankR[i], clamp(flight.steerL, 0, 1));
     if (flight.steerV > 0.05) target = mixPose(target, poses.rise[i], clamp(flight.steerV * 0.85, 0, 1));
     else if (flight.steerV < -0.05) target = mixPose(target, poses.dive[i], clamp(-flight.steerV * 0.85, 0, 1));
+    if (flight.free) {
+      const hb = clamp(flight.hoverBlend || 0, 0, 1);
+      if (hb > 0.01) {
+        const hoverPose = mixPose(poses.open[i], poses.land[i], 0.55);
+        target = mixPose(target, hoverPose, hb * 0.88);
+      }
+    }
     const spinW = band(0.02, 0.14, 0.56, 0.78, flight.rollTime);
     if (spinW > 0.01) target = mixPose(target, poses.spin[i], spinW * 0.92);
     return mixPose(basePose, target, ctrl);
@@ -305,8 +325,30 @@ export function dancer(scene, u) {
         : band(1.72, 2.28, 27.15, 27.95, t)
       : 0;
 
-    if (flight) base.position.copy(flight.world);
-    else base.position.copy(pos(t));
+    const wb = isFree ? clamp(flight.walkBlend || 0, 0, 1) : 0;
+    const hb = isFree ? clamp(flight.hoverBlend || 0, 0, 1) : 0;
+    const gs = isFree ? flight.groundSpeed || 0 : 0;
+    const wc = isFree ? flight.walkCycle || 0 : 0;
+    const sq = isFree ? flight.landSquash || 0 : 0;
+    const grounded = isFree ? !!flight.grounded : false;
+    const stride = grounded ? clamp(gs / 6.2, 0, 1) : 0;
+    const runMix = clamp((gs - 5.5) / 5, 0, 1);
+
+    if (flight) {
+      base.position.copy(flight.world);
+      if (isFree) {
+        if (wb > 0.01) {
+          const walkBob = grounded ? abs(sin(wc)) * 0.042 * clamp(gs / 6, 0, 1) : 0;
+          const runDip = grounded ? runMix * 0.035 : 0;
+          base.position.y += (walkBob - runDip - 0.16 * sq) * wb;
+        }
+        if (hb > 0.01 && wb < 0.99) {
+          base.position.y += sin(t * 2.6) * 0.07 * hb * (1 - wb);
+        }
+      }
+    } else {
+      base.position.copy(pos(t));
+    }
 
     let [pitch, h, roll, lean, twist, tilt, gaze] = curves.map((keys) => curve(sampleT, keys));
     const air = isFree ? ease(1.54, 1.98, t) : band(1.54, 1.98, 27.82, 28.28, t);
@@ -324,25 +366,89 @@ export function dancer(scene, u) {
       const fDir = flight.track.dir;
       const az = Math.atan2(fDir.x, -fDir.z);
       const elev = Math.asin(clamp(fDir.y, -0.82, 0.82));
-      const glidePitch = clamp(76 - elev * (180 / PI) * 0.72 - flight.steerV * 16, 26, 114) * rad;
+      const rawGlidePitch = clamp(76 - elev * (180 / PI) * 0.72 - flight.steerV * 16, 26, 114) * rad;
+      const glidePitch = isFree ? mix(rawGlidePitch, 14 * rad, hb) : rawGlidePitch;
       qYaw.setFromAxisAngle(yAxis, PI - az);
       qPitch.setFromAxisAngle(xAxis, glidePitch);
       qLive.copy(qYaw).multiply(qPitch);
-      const bank = flight.steerL * 0.74 + flight.rollAngle;
+      const bank = (flight.steerL * 0.74 * (isFree ? 1 - hb * 0.65 : 1)) + flight.rollAngle;
       qSpin.setFromAxisAngle(fDir, bank);
       qLive.premultiply(qSpin);
+
+      if (isFree && wb > 0.001) {
+        const groundPitch = (flight.slopeSlide ? -8 : clamp(gs / 10, 0, 1) * 5 + sq * 5) * rad;
+        qGround.setFromEuler(new T.Euler(groundPitch, PI - flight.azimuth, 0, 'YXZ'));
+        qLive.slerp(qGround, wb);
+      }
+
       base.quaternion.copy(qScript).slerp(qLive, ctrl);
-      lean = mix(lean, -4 - flight.steerV * 11, ctrl);
-      twist = mix(twist, -flight.steerL * 16, ctrl);
-      tilt = mix(tilt, -56 - flight.steerV * 12, ctrl);
-      gaze = mix(gaze, -flight.steerL * 18, ctrl);
+
+      let airLean = -4 - flight.steerV * 11;
+      let airTwist = -flight.steerL * 16;
+      let airTilt = -56 - flight.steerV * 12;
+      let airGaze = -flight.steerL * 18;
+      if (isFree) {
+        airLean = mix(airLean, 5 - flight.steerV * 4, hb);
+        airTwist = mix(airTwist, -flight.steerL * 10, hb);
+        airTilt = mix(airTilt, -16 - flight.steerV * 8, hb);
+        airGaze = mix(airGaze, -flight.steerL * 14, hb);
+        if (wb > 0.001) {
+          const gLean = flight.slopeSlide ? -6 : 4 + clamp(gs / 10, 0, 1) * 14 + sq * 20;
+          const gTwist = grounded ? sin(wc) * 10 * stride : -flight.steerL * 8;
+          const gTilt = flight.slopeSlide ? 8 : -(gLean - 2) - sq * 4;
+          const gGaze = -flight.steerL * 14;
+          airLean = mix(airLean, gLean, wb);
+          airTwist = mix(airTwist, gTwist, wb);
+          airTilt = mix(airTilt, gTilt, wb);
+          airGaze = mix(airGaze, gGaze, wb);
+        }
+      }
+      lean = mix(lean, airLean, ctrl);
+      twist = mix(twist, airTwist, ctrl);
+      tilt = mix(tilt, airTilt, ctrl);
+      gaze = mix(gaze, airGaze, ctrl);
     } else {
       base.quaternion.copy(qScript);
     }
 
-    chest.rotation.set(lean * rad, twist * rad, (2.4 * sin(5.2 * t) * air + twist * 0.068) * rad, 'YXZ');
-    head.rotation.set(tilt * rad, gaze * rad, rad * (3.8 * sin(3.45 * t) - twist * 0.08), 'YXZ');
+    const airSway = isFree ? mix(air, 0.16, wb) : air;
+    const headSway = isFree ? mix(1, 0.22, wb) : 1;
+    chest.rotation.set(lean * rad, twist * rad, (2.4 * sin(5.2 * t) * airSway + twist * 0.068) * rad, 'YXZ');
+    head.rotation.set(tilt * rad, gaze * rad, rad * (3.8 * sin(3.45 * t) * headSway - twist * 0.08), 'YXZ');
+
     let press = 1 - air;
+    const groundY = isFree && wb > 0.001 ? groundSurface(base.position.x, -base.position.z) : 0;
+    const velFwd =
+      isFree && wb > 0.001
+        ? flight.vel.x * sin(flight.azimuth) - flight.vel.z * cos(flight.azimuth)
+        : 0;
+    const walkSign = velFwd < -0.25 ? -1 : 1;
+    const walkMix = ease(0.03, 0.22, stride);
+    const footGY = [groundY, groundY];
+    if (isFree && wb > 0.001 && grounded) {
+      const ca = cos(flight.azimuth);
+      const sa = sin(flight.azimuth);
+      for (let i = 0; i < 2; i++) {
+        const s = bones[i].s;
+        let ankleX, ankleZ;
+        if (flight.slopeSlide) {
+          ankleX = s * 0.21;
+          ankleZ = i ? 0.16 : -0.14;
+        } else {
+          const legPhase = wc + i * PI;
+          const swingZ = sin(legPhase) * (0.28 + 0.14 * runMix) * stride * walkSign;
+          ankleX = s * mix(0.17, mix(0.165, 0.13, stride), walkMix);
+          ankleZ = mix(i ? 0.05 : -0.05, swingZ, walkMix);
+        }
+        const localX = s * 0.103 + ankleX;
+        const fx = base.position.x - ca * localX + sa * ankleZ;
+        const fz = base.position.z - sa * localX - ca * ankleZ;
+        footGY[i] = groundSurface(fx, -fz);
+      }
+      const hipDip = clamp(groundY - min(footGY[0], footGY[1]), 0, 0.20) * wb;
+      base.position.y -= hipDip;
+    }
+
     for (let i = 0; i < 2; i++) {
       let { s, upper, elbow, hand, thigh, shin, foot } = bones[i];
       let [x, y, z, lx, ly, lz, curl, point] = flight
@@ -356,13 +462,15 @@ export function dancer(scene, u) {
         az = sampleT < 15 ? (i ? 0.105 : -0.135) : i ? 0.206 : -0.184;
       let ankle = V(s * mix(ax, lx, lift), mix(d, ly, lift), mix(az, lz, lift));
       ankle.y += 0.021 * wave * s;
-      let fold = (0.48 + s * 0.49 * cos(t * 3.25)) * glide;
+      let fold = (0.48 + s * 0.49 * cos(t * 3.25)) * glide * (isFree ? 1 - hb * 0.85 : 1);
       ankle.y += 0.292 * fold;
       ankle.x += s * 0.2 * fold;
       ankle.z += 0.026 * sin(4.62 * t + s) * air;
-      let pole = V(s * (0.31 + press * 0.47), 0.16, 1);
-      joint(thigh, shin, foot, 0.427, 0.423, ankle, pole);
-      foot.quaternion.multiply(qEuler(point * lift, (31 * press + 10) * s, 6 * wave));
+
+      let footPitch = point * lift;
+      let footYaw = (31 * press + 10) * s;
+      let footRoll = 6 * wave;
+
       if (!flight && i === 0 && t > 1.47 && t < 1.91) {
         let swing = ease(1.47, 1.91, t);
         let reach = sin(PI * swing);
@@ -371,6 +479,72 @@ export function dancer(scene, u) {
         z += 0.418 * reach;
       }
       let wrist = V(s * (x + 0.009 * wave), y + sin(t * 4.86 + s) * air * 0.025, z - 0.017 * wave);
+
+      if (isFree && wb > 0.001) {
+        let gAnkle;
+        let gWrist;
+        let gFootPitch;
+        let gFootYaw;
+        let gCurl;
+
+        if (grounded) {
+          const gFootContact = clamp(footGY[i] - base.position.y + 0.094, -0.83, -0.26);
+          if (flight.slopeSlide) {
+            gAnkle = V(s * 0.21, clamp(gFootContact + 0.04, -0.80, -0.26), i ? 0.16 : -0.14);
+            gWrist = V(s * 0.42, -0.18 + sin(t * 6 + i) * 0.04, 0.16);
+            gFootPitch = 0;
+            gFootYaw = 18 * s;
+            gCurl = -15;
+          } else {
+            const standAnkle = V(s * 0.17, gFootContact, i ? 0.05 : -0.05);
+            const standWrist = V(s * 0.23, -0.45 + sin(t * 2.2) * 0.012, 0.06);
+
+            const legPhase = wc + i * PI;
+            const swingZ = sin(legPhase) * (0.28 + 0.14 * runMix) * stride * walkSign;
+            const liftY = max(0, cos(legPhase)) * (0.16 + 0.11 * runMix) * stride;
+            const walkAnkle = V(
+              s * mix(0.165, 0.13, stride),
+              clamp(gFootContact + liftY, -0.83, -0.26),
+              swingZ,
+            );
+            const armSwing = -sin(legPhase) * walkSign;
+            const armZ = armSwing * (0.26 + 0.13 * stride) * stride;
+            const armY = -0.44 + max(0, armSwing) * 0.15 * stride;
+            const walkWrist = V(s * (0.24 + 0.04 * stride), armY, armZ + 0.06);
+
+            gAnkle = standAnkle.lerp(walkAnkle, walkMix);
+            gWrist = standWrist.lerp(walkWrist, walkMix);
+            gFootPitch =
+              walkMix *
+              (16 * max(0, -sin(legPhase) * walkSign) -
+                10 * max(0, sin(legPhase) * walkSign) * max(0, cos(legPhase))) *
+              stride;
+            gFootYaw = mix(16, 10, walkMix) * s;
+            gCurl = mix(-14, -8, walkMix);
+          }
+        } else {
+          // Jumping or falling under gravity
+          const jumpRise = ease(-1.5, 2.5, flight.vel.y);
+          const jp = mixPose(poses.land[i], poses.lift[i], jumpRise);
+          gAnkle = V(s * jp[3], jp[4], jp[5]);
+          gWrist = V(s * jp[0], jp[1], jp[2]);
+          gFootPitch = jp[7];
+          gFootYaw = 12 * s;
+          gCurl = jp[6];
+        }
+
+        ankle.lerp(gAnkle, wb);
+        wrist.lerp(gWrist, wb);
+        footPitch = mix(footPitch, gFootPitch, wb);
+        footYaw = mix(footYaw, gFootYaw, wb);
+        footRoll = mix(footRoll, 0, wb);
+        curl = mix(curl, gCurl, wb);
+      }
+
+      let pole = V(s * (0.31 + press * 0.47), 0.16, 1);
+      joint(thigh, shin, foot, 0.427, 0.423, ankle, pole);
+      foot.quaternion.multiply(qEuler(footPitch, footYaw, footRoll));
+
       const bend = flight
         ? 0
         : i === 0
@@ -394,7 +568,8 @@ export function dancer(scene, u) {
       let rotation = new T.Quaternion().setFromUnitVectors(down, v);
       hand.quaternion.multiply(rotation).multiply(qEuler(curl * 0.43, s * 40, 3 * sin(t * 5) * s));
     }
-    flow(t, air, pitch, roll);
+    const silkAir = isFree ? mix(mix(air, 0.45, hb), 0.25 + clamp(gs / 10, 0, 0.65), wb) : air;
+    flow(t, silkAir, pitch, roll);
     base.updateMatrixWorld(true);
   }
   return { base, head, bones, update };

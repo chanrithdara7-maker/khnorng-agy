@@ -12,7 +12,7 @@ import { dancer } from '../src/dancer.js';
 import { wind } from '../src/wind.js';
 import { lens } from '../src/lens.js';
 import { shadow } from '../src/contact.js';
-import { V, pos, height, route, clamp } from '../src/path.js';
+import { V, pos, height, route, heading, clamp } from '../src/path.js';
 import { setCamera } from '../src/camera.js';
 import { Flight, GOAL, TOTAL, makeGates, stars } from './flight.js';
 import { createGateField, createFreeRings } from './gates.js';
@@ -26,13 +26,13 @@ const ICON_AUDIO = svg('<path d="M4 9h4l5-5v16l-5-5H4ZM16 8q4 4 0 8M19 5q7 7 0 1
 const ICON_MUTE = svg('<path d="M3 9h4l5-5v16l-5-5H3ZM16 9l6 6M16 15l6-6"/>');
 
 const LANDMARKS = {
-  start: { label: 'Start Rock', dx: 0, s: 12, alt: 16, az: 0 },
-  valley: { label: 'Valley Pass', dx: 0, s: 330, alt: 26, az: 0 },
-  summit: { label: 'Far Summit', dx: 0, s: 825, alt: 22, az: Math.PI },
-  clouds: { label: 'High Clouds', dx: -40, s: 440, alt: 165, az: 0.2 },
-  west: { label: 'West Valley', dx: -320, s: 480, alt: 55, az: 0.85 },
-  east: { label: 'East Ridge', dx: 330, s: 460, alt: 52, az: -0.85 },
-  north: { label: 'North Peaks', dx: 0, s: -240, alt: 58, az: 0 },
+  start: { label: 'Start Rock', dx: 0, s: 0, alt: 0, az: heading(0), grounded: true },
+  valley: { label: 'Valley Pass', dx: 0, s: 339, alt: 0, az: heading(339), grounded: true },
+  summit: { label: 'Far Summit', dx: 0, s: 836, alt: 0, az: Math.PI, grounded: true },
+  clouds: { label: 'High Clouds', dx: -40, s: 440, alt: 165, az: 0.2, grounded: false },
+  west: { label: 'West Valley', dx: -320, s: 480, alt: 55, az: 0.85, grounded: false },
+  east: { label: 'East Ridge', dx: 330, s: 460, alt: 52, az: -0.85, grounded: false },
+  north: { label: 'North Peaks', dx: 0, s: -240, alt: 58, az: 0, grounded: false },
 };
 
 function compassLabel(az) {
@@ -83,6 +83,7 @@ let loading = false;
 let mode = 'title'; // 'title' | 'explore' | 'gate' | 'film'
 let paused = false;
 let invertY = false;
+let autoCruise = false;
 let slowGlide = false;
 let mouseSteerEnabled = true;
 let flight = null;
@@ -105,7 +106,7 @@ let filmTime = 0;
 let filmPlaying = true;
 let filmOrbit = { yaw: 0, tilt: 0, zoom: 1, manual: false };
 
-// Input state: keyboard priority, smooth hover mouse-aim, and floating touch thumbstick
+// Input state: keyboard priority, air hover mouse-aim, and floating touch thumbstick
 const STEER_KEYS = new Set([
   'KeyW',
   'KeyA',
@@ -116,6 +117,8 @@ const STEER_KEYS = new Set([
   'ArrowLeft',
   'ArrowRight',
 ]);
+const TURN_KEYS = new Set(['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight']);
+const MOVE_Z_KEYS = new Set(['KeyW', 'KeyS', 'ArrowUp', 'ArrowDown']);
 const keys = new Set();
 const mouseAim = { inside: false, rawX: 0, rawY: 0, targetX: 0, targetY: 0, x: 0, y: 0, active: false };
 const touchStick = { active: false, id: null, originX: 0, originY: 0, x: 0, y: 0 };
@@ -150,14 +153,26 @@ function syncMuteIcons() {
   el('btnFilmMute').setAttribute('aria-label', sfx.muted ? 'Unmute' : 'Mute');
 }
 
+function syncFlightModeButton() {
+  const btn = el('btnFlightMode');
+  const inExplore = mode === 'explore';
+  btn.hidden = !inExplore;
+  if (!inExplore) return;
+  const airborne = flight?.locomotion === 'air';
+  btn.textContent = airborne ? 'Land' : 'Fly';
+  btn.classList.toggle('active', airborne);
+  btn.title = airborne ? 'Drop to Land on Terrain (E)' : 'Take Off into Flight (E)';
+}
+
 function syncModeButtons() {
   const inExplore = mode === 'explore';
   const inFlight = mode === 'explore' || mode === 'gate';
   el('btnMouse').textContent = mouseSteerEnabled ? 'Mouse: On' : 'Mouse: Off';
   el('btnMouse').classList.toggle('active', mouseSteerEnabled);
   el('btnMouse').hidden = !inFlight;
-  el('btnSlow').textContent = slowGlide ? 'Slow Glide' : 'Cruise';
-  el('btnSlow').classList.toggle('active', slowGlide);
+  el('btnSlow').textContent = autoCruise ? 'Auto-Fly: On' : 'Auto-Fly: Off';
+  el('btnSlow').classList.toggle('active', autoCruise);
+  el('btnSlow').title = 'Toggle Auto-Fly Cruise / Hover-Stop (C)';
   el('btnCam').textContent = liveOrbit.enabled ? '360° Orbit' : 'Chase';
   el('btnCam').classList.toggle('active', liveOrbit.enabled);
   el('btnInvert').textContent = invertY ? 'Y: Inverted' : 'Y: Normal';
@@ -165,6 +180,7 @@ function syncModeButtons() {
   el('warpSelect').hidden = !inExplore;
   el('btnSlow').hidden = !inExplore;
   el('btnCam').hidden = !inExplore;
+  syncFlightModeButton();
   el('courseWrap').hidden = inExplore;
   el('statMainLabel').textContent = inExplore ? 'RINGS' : 'SCORE';
   el('statSubLabel').textContent = inExplore ? 'ALTITUDE' : 'GATES';
@@ -256,6 +272,20 @@ function hasSteerKey() {
   return false;
 }
 
+function hasTurnKey() {
+  for (const code of TURN_KEYS) {
+    if (keys.has(code)) return true;
+  }
+  return false;
+}
+
+function hasMoveZKey() {
+  for (const code of MOVE_Z_KEYS) {
+    if (keys.has(code)) return true;
+  }
+  return false;
+}
+
 function shapeAimAxis(v) {
   const dz = 0.09;
   const a = Math.abs(v);
@@ -276,16 +306,23 @@ function recomputeMouseAimFromRaw() {
 }
 
 function isAimGuideVisible() {
-  return (
-    mouseSteerEnabled &&
-    mouseAim.inside &&
-    mouseAim.active &&
-    !liveOrbit.enabled &&
-    !rightOrbit.active &&
-    !paused &&
-    !hasSteerKey() &&
-    (mode === 'explore' || mode === 'gate')
-  );
+  if (
+    !mouseSteerEnabled ||
+    !mouseAim.inside ||
+    !mouseAim.active ||
+    liveOrbit.enabled ||
+    rightOrbit.active ||
+    paused
+  ) {
+    return false;
+  }
+  if (mode === 'gate') {
+    return !hasSteerKey();
+  }
+  if (mode === 'explore') {
+    return flight?.locomotion === 'air' && (autoCruise || hasMoveZKey()) && !hasTurnKey();
+  }
+  return false;
 }
 
 function syncAimGuide() {
@@ -357,39 +394,118 @@ function activeOrbit() {
 }
 
 function readInput() {
-  let kx = 0;
-  let ky = 0;
-  if (hasSteerKey()) {
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) kx -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) kx += 1;
-    if (keys.has('KeyW') || keys.has('ArrowUp')) ky += 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) ky -= 1;
-  } else if (touchStick.active && !liveOrbit.enabled) {
-    kx = touchStick.x;
-    ky = touchStick.y;
-  } else if (
-    mouseSteerEnabled &&
-    mouseAim.inside &&
-    mouseAim.active &&
-    !liveOrbit.enabled &&
-    !rightOrbit.active
-  ) {
-    kx = mouseAim.x;
-    ky = mouseAim.y;
+  if (mode === 'gate') {
+    let kx = 0;
+    let ky = 0;
+    if (hasSteerKey()) {
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) kx -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) kx += 1;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) ky += 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) ky -= 1;
+    } else if (touchStick.active && !liveOrbit.enabled) {
+      kx = touchStick.x;
+      ky = touchStick.y;
+    } else if (isAimGuideVisible()) {
+      kx = mouseAim.x;
+      ky = mouseAim.y;
+    }
+    kx = clamp(kx, -1, 1);
+    ky = clamp(ky, -1, 1);
+    if (invertY) ky = -ky;
+    return { x: kx, y: ky, slow: slowGlide };
   }
-  kx = clamp(kx, -1, 1);
-  ky = clamp(ky, -1, 1);
-  if (invertY) ky = -ky;
-  return { x: kx, y: ky, slow: slowGlide };
+
+  const airborne = flight?.locomotion === 'air';
+  let moveX = 0;
+  let moveZ = 0;
+  let climb = 0;
+  let pitchY = 0;
+  const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) moveX -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) moveX += 1;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) moveZ += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) moveZ -= 1;
+
+  if (airborne) {
+    if (keys.has('Space')) climb += 1;
+    if (keys.has('KeyQ') || keys.has('ControlLeft') || keys.has('ControlRight')) climb -= 1;
+  }
+
+  if (!hasSteerKey() && touchStick.active && !liveOrbit.enabled) {
+    moveX = touchStick.x;
+    moveZ = touchStick.y;
+  } else if (airborne && isAimGuideVisible()) {
+    // Hover mouse-aim steers turn & pitch in air without ever forcing forward thrust when idle.
+    moveX = mouseAim.x;
+    pitchY = mouseAim.y;
+  }
+
+  moveX = clamp(moveX, -1, 1);
+  moveZ = clamp(moveZ, -1, 1);
+  climb = clamp(climb, -1, 1);
+  pitchY = clamp(pitchY, -1, 1);
+  if (invertY) pitchY = -pitchY;
+
+  return {
+    moveX,
+    moveZ,
+    climb,
+    x: moveX,
+    y: pitchY,
+    sprint,
+    cruise: autoCruise,
+    slow: slowGlide,
+  };
 }
 
 function triggerSpin() {
   if (!flight || paused || (mode !== 'explore' && mode !== 'gate')) return false;
+  if (mode === 'explore' && flight.locomotion !== 'air') return false;
   const inp = readInput();
   const side = inp.x !== 0 ? Math.sign(inp.x) : 0;
   const ok = flight.spin(side);
   if (ok) sfx.playSpin();
   return ok;
+}
+
+function triggerJump() {
+  if (!flight || paused || mode !== 'explore') return false;
+  const prevLoco = flight.locomotion;
+  const ok = flight.jump();
+  if (ok && flight.locomotion !== prevLoco) {
+    syncModeButtons();
+    syncAimGuide();
+    updateHud();
+  }
+  return ok;
+}
+
+function toggleFlightMode() {
+  if (!flight || paused || mode !== 'explore') return null;
+  const nextLoco = flight.toggleFlight();
+  if (nextLoco === 'ground') {
+    clearMouseAim(true);
+  }
+  syncModeButtons();
+  syncAimGuide();
+  updateHud();
+  showCallout(nextLoco === 'air' ? 'TAKING OFF — HOVER & FLY!' : 'DROPPING TO LAND', 'gold');
+  return nextLoco;
+}
+
+function toggleAutoCruise() {
+  if (mode !== 'explore') return autoCruise;
+  autoCruise = !autoCruise;
+  if (isAimGuideVisible()) {
+    recomputeMouseAimFromRaw();
+  } else {
+    clearMouseAim(true);
+  }
+  syncModeButtons();
+  syncAimGuide();
+  showCallout(autoCruise ? 'AUTO-FLY ON' : 'HOVER STOP MODE', 'gold');
+  return autoCruise;
 }
 
 function showTitle() {
@@ -425,6 +541,7 @@ async function startFlight(openWorld = true) {
 
   mode = openWorld ? 'explore' : 'gate';
   paused = false;
+  autoCruise = false;
   slowGlide = false;
   liveOrbit.enabled = false;
   liveOrbit.yaw = 0;
@@ -459,6 +576,7 @@ async function startFlight(openWorld = true) {
   el('hudCombo').hidden = true;
   el('warpSelect').value = '';
   syncModeButtons();
+  updateHud();
   syncAimGuide();
 
   // Loop Vanthan's Cambodian score smoothly so exploration music never cuts out!
@@ -535,9 +653,13 @@ function handleEvents() {
     const ev = flight.events.shift();
     if (ev.type === 'launch') {
       sfx.playLaunch();
-      showCallout(mode === 'explore' ? 'OPEN SKIES — EXPLORE FREELY!' : 'TAKEOFF!', 'gold');
+      showCallout(mode === 'explore' ? 'TAKING OFF — HOVER & FLY!' : 'TAKEOFF!', 'gold');
     } else if (ev.type === 'land') {
       sfx.playLand();
+    } else if (ev.type === 'jump') {
+      sfx.playJump?.();
+    } else if (ev.type === 'step') {
+      sfx.playStep?.(ev.run);
     } else if (ev.type === 'pass') {
       sfx.playGatePass(ev.combo, ev.center, ev.trick);
       const tag =
@@ -604,9 +726,11 @@ function updateGatePointer() {
 
 function updateHud() {
   if (!flight) return;
-  const agl = Math.max(0, Math.round(flight.world.y - height(flight.world.x, -flight.world.z)));
+  const rawAgl = flight.world.y - height(flight.world.x, -flight.world.z) - 0.86;
+  const agl = flight.grounded ? 0 : Math.max(0, Math.round(rawAgl));
   const headingAz = Math.atan2(flight.track.dir.x, -flight.track.dir.z);
-  el('hudCompass').textContent = `${compassLabel(headingAz)} · ${mode === 'explore' ? 'OPEN WORLD' : 'GATE RUN'}`;
+  const state = flight.stateLabel || (flight.locomotion === 'ground' ? 'STANDING' : 'HOVERING');
+  el('hudCompass').textContent = `${compassLabel(headingAz)} · ${mode === 'explore' ? state : 'GATE RUN'}`;
   el('hudZone').textContent = zoneName(flight.world);
 
   if (mode === 'gate') {
@@ -627,15 +751,36 @@ function updateHud() {
     cp.hidden = exploreCombo <= 1;
     cp.textContent = `×${exploreCombo}`;
     el('edgeWarn').hidden = !flight.edge;
-    el('telemetry').textContent = `${Math.round(flight.speed)} m/s · ${(flight.distance / 1000).toFixed(2)} km`;
+    const spd = flight.speed < 0.05 ? 0 : Math.round(flight.speed);
+    el('telemetry').textContent = `${spd} m/s · ${(flight.distance / 1000).toFixed(2)} km`;
   }
+
+  syncFlightModeButton();
 
   const r = flight.recharge;
   const bf = el('boostFill');
-  bf.style.width = `${r * 100}%`;
-  bf.classList.toggle('charging', r < 1);
-  el('boostLabel').textContent = r >= 1 ? 'SPIN BOOST READY' : 'RECHARGING SPIN…';
-  el('btnSpinTouch').classList.toggle('dim', r < 1 || !flight.flying);
+  const bk = el('boostKey');
+  const btnAction = el('btnSpinTouch');
+  if (mode === 'explore' && flight.locomotion === 'ground') {
+    bf.style.width = '100%';
+    bf.classList.remove('charging');
+    bf.classList.add('ground');
+    el('boostLabel').textContent = 'ON FOOT · PHYSICS MODE';
+    if (bk) bk.textContent = 'WASD WALK · SPACE JUMP · E FLY';
+    btnAction.textContent = 'JUMP';
+    btnAction.classList.toggle('dim', false);
+  } else {
+    bf.style.width = `${r * 100}%`;
+    bf.classList.toggle('charging', r < 1);
+    bf.classList.remove('ground');
+    el('boostLabel').textContent = r >= 1 ? 'SPIN BOOST READY' : 'RECHARGING SPIN…';
+    if (bk) {
+      bk.textContent =
+        mode === 'explore' ? 'WASD MOVE · SPACE/Q ALT · E LAND' : 'CLICK / SPACE · STEER THROUGH GATES';
+    }
+    btnAction.textContent = 'SPIN BOOST';
+    btnAction.classList.toggle('dim', r < 1 || !flight.flying);
+  }
 }
 
 function renderGameFrame(dt) {
@@ -695,6 +840,7 @@ function gameTick(now) {
     renderGameFrame(dt);
     updateHud();
     updateGatePointer();
+    syncAimGuide();
   }
 
   rafId = requestAnimationFrame(gameTick);
@@ -771,9 +917,13 @@ function warpTo(key) {
   const lm = LANDMARKS[key];
   if (!lm || !flight) return;
   const x = route(lm.s) + lm.dx;
-  flight.teleport(x, lm.s, lm.alt, lm.az);
+  flight.teleport(x, lm.s, lm.alt, lm.az, !!lm.grounded);
+  if (lm.grounded) clearMouseAim(true);
   chaseCam.reset();
   resetBlurNext = true;
+  syncModeButtons();
+  updateHud();
+  syncAimGuide();
   sfx.playSpin();
   showCallout(`WARPED TO ${lm.label.toUpperCase()}`, 'gold');
 }
@@ -798,7 +948,11 @@ el('btnBannerClose').onclick = () => {
   el('courseBanner').hidden = true;
 };
 el('btnFull').onclick = () => toggleFullscreen();
-el('btnSpinTouch').onclick = () => triggerSpin();
+el('btnSpinTouch').onclick = () => {
+  if (mode === 'explore' && flight?.locomotion === 'ground') triggerJump();
+  else triggerSpin();
+};
+el('btnFlightMode').onclick = () => toggleFlightMode();
 
 el('warpSelect').onchange = (e) => {
   if (e.target.value) {
@@ -811,7 +965,7 @@ el('btnMouse').onclick = () => {
   mouseSteerEnabled = !mouseSteerEnabled;
   if (!mouseSteerEnabled) {
     clearMouseAim(true);
-  } else if (mouseAim.inside && mouseAim.active && !liveOrbit.enabled && !rightOrbit.active && !hasSteerKey()) {
+  } else if (isAimGuideVisible()) {
     recomputeMouseAimFromRaw();
     mouseAim.x = mouseAim.targetX === 0 ? 0 : mouseAim.targetX * 0.42;
     mouseAim.y = mouseAim.targetY === 0 ? 0 : mouseAim.targetY * 0.42;
@@ -820,11 +974,7 @@ el('btnMouse').onclick = () => {
   syncAimGuide();
   showCallout(mouseSteerEnabled ? 'MOUSE AIM ON' : 'MOUSE AIM OFF', 'gold');
 };
-el('btnSlow').onclick = () => {
-  slowGlide = !slowGlide;
-  syncModeButtons();
-  showCallout(slowGlide ? 'SLOW GLIDE' : 'CRUISE SPEED', 'gold');
-};
+el('btnSlow').onclick = () => toggleAutoCruise();
 el('btnCam').onclick = () => {
   liveOrbit.enabled = !liveOrbit.enabled;
   if (liveOrbit.enabled) {
@@ -834,7 +984,7 @@ el('btnCam').onclick = () => {
     liveOrbit.yaw = 0;
     liveOrbit.pitch = 0;
     liveOrbit.zoom = 1;
-    if (mouseSteerEnabled && mouseAim.inside && mouseAim.active && !hasSteerKey()) {
+    if (isAimGuideVisible()) {
       recomputeMouseAimFromRaw();
     }
   }
@@ -880,6 +1030,10 @@ el('filmScrub').oninput = (e) => {
 
 // Keyboard controls
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
+    if (document.activeElement?.tagName !== 'SELECT') keys.add(e.code);
+    return;
+  }
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   if (document.activeElement?.tagName === 'SELECT') return;
   keys.add(e.code);
@@ -906,23 +1060,43 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (STEER_KEYS.has(e.code)) {
+  if (mode === 'gate' ? STEER_KEYS.has(e.code) : TURN_KEYS.has(e.code)) {
     mouseAim.active = false;
     mouseAim.targetX = 0;
     mouseAim.targetY = 0;
     mouseAim.x = 0;
     mouseAim.y = 0;
     syncAimGuide();
+  } else if (mode === 'explore' && MOVE_Z_KEYS.has(e.code) && isAimGuideVisible()) {
+    recomputeMouseAimFromRaw();
+    syncAimGuide();
   }
 
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
     e.preventDefault();
   }
-  if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') {
-    if (!e.repeat) triggerSpin();
+  if (e.code === 'Space') {
+    if (!e.repeat) {
+      if (mode === 'gate') triggerSpin();
+      else if (mode === 'explore' && flight?.locomotion === 'ground') triggerJump();
+    }
+  } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+    if (!e.repeat) {
+      if (mode === 'gate') {
+        triggerSpin();
+      } else if (mode === 'explore' && flight?.locomotion === 'air') {
+        const moving = (flight.vel?.length() || flight.speed || 0) > 1.0 || hasMoveZKey() || autoCruise;
+        if (moving) triggerSpin();
+      }
+    }
+  } else if (e.code === 'KeyE') {
+    if (!e.repeat) {
+      if (mode === 'explore') toggleFlightMode();
+      else if (mode === 'gate') triggerSpin();
+    }
   } else if (e.code === 'KeyG') {
     if (!e.repeat) el('btnMouse').click();
-  } else if (e.code === 'KeyC' || e.code === 'KeyQ') {
+  } else if (e.code === 'KeyC') {
     if (!e.repeat && mode === 'explore') el('btnSlow').click();
   } else if (e.code === 'KeyV') {
     if (!e.repeat && mode === 'explore') el('btnCam').click();
@@ -942,6 +1116,13 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
+  if (!isAimGuideVisible()) {
+    mouseAim.targetX = 0;
+    mouseAim.targetY = 0;
+    mouseAim.x = 0;
+    mouseAim.y = 0;
+  }
+  syncAimGuide();
 });
 
 window.addEventListener('blur', () => {
@@ -950,7 +1131,7 @@ window.addEventListener('blur', () => {
   clearMouseAim();
 });
 
-// Desktop hover mouse-aim steering, right-drag temporary 360° orbit, left-click spin, and floating touch thumbstick
+// Desktop air hover mouse-aim steering, right-drag 360° orbit, left-click jump/spin, and floating touch thumbstick
 const canvasEl = el('view');
 canvasEl.addEventListener('pointerdown', (e) => {
   sfx.unlock();
@@ -982,7 +1163,8 @@ canvasEl.addEventListener('pointerdown', (e) => {
 
     const now = performance.now();
     if (now - lastTapMs < 290) {
-      triggerSpin();
+      if (mode === 'explore' && flight?.locomotion === 'ground') triggerJump();
+      else triggerSpin();
     }
     lastTapMs = now;
 
@@ -1006,7 +1188,7 @@ canvasEl.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Desktop right-click: temporary 360° orbit in explore mode (short click or gate mode triggers spin)
+  // Desktop right-click: temporary 360° orbit in explore mode (ground or air); gate mode triggers spin
   if (e.button === 2) {
     if (mode === 'gate') {
       triggerSpin();
@@ -1026,7 +1208,7 @@ canvasEl.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Desktop left-click: drag pinned orbit if liveOrbit is enabled, otherwise Spin Boost
+  // Desktop left-click: drag pinned orbit if liveOrbit is enabled, Jump on ground, or Spin Boost in air
   if (e.button === 0) {
     if (mode === 'explore' && liveOrbit.enabled) {
       try {
@@ -1036,6 +1218,8 @@ canvasEl.addEventListener('pointerdown', (e) => {
       orbitDrag.id = e.pointerId;
       orbitDrag.lastX = e.clientX;
       orbitDrag.lastY = e.clientY;
+    } else if (mode === 'explore' && flight?.locomotion === 'ground') {
+      triggerJump();
     } else {
       triggerSpin();
     }
@@ -1061,7 +1245,7 @@ canvasEl.addEventListener('pointermove', (e) => {
     return;
   }
 
-  // 2. Temporary right-click 360° orbit drag in explore mode
+  // 2. Temporary right-click 360° orbit drag in explore mode (ground or air)
   if (rightOrbit.active && e.pointerId === rightOrbit.id) {
     const dx = e.clientX - rightOrbit.lastX;
     const dy = e.clientY - rightOrbit.lastY;
@@ -1100,7 +1284,7 @@ canvasEl.addEventListener('pointermove', (e) => {
     return;
   }
 
-  // 4. Effortless desktop hover mouse-aim steering
+  // 4. Desktop hover mouse-aim steering (active in Gate Run or airborne Open World; never walks/turns on ground)
   if (e.pointerType === 'touch') return;
   if (paused || (mode !== 'explore' && mode !== 'gate')) return;
 
@@ -1113,7 +1297,8 @@ canvasEl.addEventListener('pointermove', (e) => {
   mouseAim.rawX = nx;
   mouseAim.rawY = ny;
 
-  if (hasSteerKey()) {
+  const blockedByKeys = mode === 'gate' ? hasSteerKey() : hasTurnKey();
+  if (blockedByKeys || (mode === 'explore' && flight?.locomotion !== 'air')) {
     mouseAim.active = false;
     mouseAim.targetX = 0;
     mouseAim.targetY = 0;
@@ -1124,7 +1309,7 @@ canvasEl.addEventListener('pointermove', (e) => {
   }
 
   mouseAim.active = true;
-  if (!mouseSteerEnabled || liveOrbit.enabled) {
+  if (!isAimGuideVisible()) {
     mouseAim.targetX = 0;
     mouseAim.targetY = 0;
     mouseAim.x = 0;
@@ -1154,7 +1339,14 @@ const endPointer = (e) => {
       liveOrbit.pitch = 0;
       liveOrbit.zoom = 1;
     }
-    if (e.type === 'pointerup' && !wasMoved && !liveOrbit.enabled && !paused && mode === 'explore') {
+    if (
+      e.type === 'pointerup' &&
+      !wasMoved &&
+      !liveOrbit.enabled &&
+      !paused &&
+      mode === 'explore' &&
+      flight?.locomotion === 'air'
+    ) {
       triggerSpin();
     }
     const rect = canvasEl.getBoundingClientRect();
@@ -1169,7 +1361,7 @@ const endPointer = (e) => {
       mouseAim.inside = true;
       mouseAim.rawX = clamp(((e.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
       mouseAim.rawY = clamp(-(((e.clientY - rect.top) / rect.height) * 2 - 1), -1, 1);
-      if (mouseSteerEnabled && mouseAim.active && !liveOrbit.enabled && !hasSteerKey()) {
+      if (isAimGuideVisible()) {
         recomputeMouseAimFromRaw();
       }
     } else {
@@ -1215,8 +1407,7 @@ canvasEl.addEventListener(
       if (wantSlow !== slowGlide && now - lastWheelGlideMs > 280) {
         lastWheelGlideMs = now;
         slowGlide = wantSlow;
-        syncModeButtons();
-        showCallout(slowGlide ? 'SLOW GLIDE' : 'CRUISE SPEED', 'gold');
+        showCallout(slowGlide ? 'SLOW GLIDE' : 'NORMAL SPEED', 'gold');
       }
     }
   },
@@ -1228,6 +1419,24 @@ document.addEventListener('visibilitychange', () => {
     setPaused(true);
   }
 });
+
+function normalizeStepInput(inp) {
+  if (!inp || mode !== 'explore') return inp;
+  const moveX = inp.moveX ?? inp.x ?? 0;
+  const moveZ = inp.moveZ ?? 0;
+  const climb = inp.climb ?? 0;
+  return {
+    ...inp,
+    moveX,
+    moveZ,
+    climb,
+    x: inp.x ?? moveX,
+    y: inp.y ?? 0,
+    sprint: !!inp.sprint,
+    cruise: !!inp.cruise,
+    slow: !!inp.slow,
+  };
+}
 
 // Clean test hook for automated verification
 window.__game = {
@@ -1252,6 +1461,15 @@ window.__game = {
   get slowGlide() {
     return slowGlide;
   },
+  get autoCruise() {
+    return autoCruise;
+  },
+  get locomotion() {
+    return flight?.locomotion || null;
+  },
+  get stateLabel() {
+    return flight?.stateLabel || null;
+  },
   get rightOrbit() {
     return rightOrbit.active;
   },
@@ -1261,13 +1479,33 @@ window.__game = {
   startFilm: () => startFilmMode(),
   warp: (k) => warpTo(k),
   toggleOrbit: () => el('btnCam').click(),
+  toggleAutoCruise: () => toggleAutoCruise(),
+  jump: () => triggerJump(),
+  takeOff: () => {
+    if (!flight) return false;
+    const ok = flight.takeOff();
+    syncModeButtons();
+    syncAimGuide();
+    updateHud();
+    return ok;
+  },
+  dropToGround: () => {
+    if (!flight) return false;
+    const ok = flight.dropToGround();
+    clearMouseAim(true);
+    syncModeButtons();
+    syncAimGuide();
+    updateHud();
+    return ok;
+  },
+  toggleFlight: () => toggleFlightMode(),
   spin: () => triggerSpin(),
   stepTest(seconds, inp = null, doRender = true) {
     if (!flight || !engine) return;
     const step = 1 / 60;
     for (let t = 0; t < seconds; t += step) {
       updateMouseAimSmoothing(step);
-      const curInp = inp ?? readInput();
+      const curInp = inp ? normalizeStepInput(inp) : readInput();
       flight.advance(step, curInp);
       chaseCam.update(engine.cam, flight, step, activeOrbit());
       handleEvents();
@@ -1276,7 +1514,7 @@ window.__game = {
       resetBlurNext = true;
       renderGameFrame(step);
       updateMouseAimSmoothing(step);
-      const curInp = inp ?? readInput();
+      const curInp = inp ? normalizeStepInput(inp) : readInput();
       flight.advance(step, curInp);
       handleEvents();
       renderGameFrame(step);

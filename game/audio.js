@@ -215,6 +215,26 @@ export class SoundEngine {
     this._gong(293.66, now, 1.3, 0.24);
   }
 
+  playStep(run = false) {
+    this.unlock();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Soft organic muffled earth/grass footstep tap
+    const jitter = 0.92 + Math.random() * 0.16;
+    this._noise((run ? 520 : 380) * jitter, 1.8, now, run ? 0.085 : 0.07, run ? 0.095 : 0.06);
+    this._drum((run ? 138 : 108) * jitter, 52, now, run ? 0.095 : 0.085, run ? 0.11 : 0.07);
+  }
+
+  playJump() {
+    this.unlock();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Light upward wind puff + bright Khmer Khim pluck
+    this._noise(920, 1.6, now, 0.16, 0.11);
+    this._drum(150, 240, now, 0.12, 0.12);
+    this._khim(KHMER_SCALE[2], now + 0.015, 0.28, 0.11);
+  }
+
   playFinish(starCount = 0) {
     this.unlock();
     if (!this.ctx || this.muted) return;

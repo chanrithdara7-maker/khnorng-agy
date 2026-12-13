@@ -24,7 +24,7 @@
         <div class="place"><span class="bar"></span>Khnorng Phsar<span class="star"></span>Cambodia<span class="bar"></span></div>
         <h1 lang="km">ហនុមាន</h1>
         <div class="latin">HANUMAN <span class="latin-dot">·</span> MOBILE</div>
-        <div class="tagline">Open-World 3D Aerial Flight · Vanthan Khmer Score</div>
+        <div class="tagline">Open-World 3D Walk &amp; Flight · Vanthan Khmer Score</div>
         <div id="bestBadge" class="best-badge" hidden></div>
       </div>
 
@@ -77,8 +77,10 @@
           <span id="hudCombo" class="combo-pill" hidden>×2</span>
         </div>
         <div class="hud-loc">
-          <span class="loc-dot" aria-hidden="true"></span>
-          <span id="hudZone">Start Rock · N</span>
+          <span class="loc-dot" id="hudStateDot" aria-hidden="true"></span>
+          <span id="hudZone">Start Rock</span>
+          <span class="hud-sep" aria-hidden="true">·</span>
+          <span id="hudState">STANDING</span>
           <span class="hud-sep" aria-hidden="true">·</span>
           <span id="hudSpeed">0 m/s</span>
         </div>
@@ -138,10 +140,10 @@
 
     <!-- Right Thumb Action Cluster -->
     <div id="actionCluster" class="action-cluster">
-      <div class="action-pills">
-        <button id="btnGlide" class="pill-btn" type="button" aria-pressed="false" title="Toggle Slow Glide (C)">
+      <div id="actionPills" class="action-pills">
+        <button id="btnGlide" class="pill-btn" type="button" aria-pressed="false" title="Toggle Slow Glide / Stroll (C)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5C12 5 6 10 4 19c4-3 8-3.5 11.5-3.5-2.5 2-4 3.5-5 4.5 5.5-.5 9.5-5.2 9.5-15Z"/></svg>
-          <span class="pill-txt">Cruise</span>
+          <span class="pill-txt">Glide</span>
         </button>
         <button id="btnOrbit" class="pill-btn" type="button" aria-pressed="false" title="Toggle 360° Orbit Camera (V)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="4.6"/><path d="M15.5 7.6 18 6l-.4 3"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/></svg>
@@ -149,16 +151,36 @@
         </button>
       </div>
 
-      <button id="btnSpin" class="spin-btn" type="button" aria-label="Spin Boost">
-        <svg class="spin-svg" viewBox="0 0 84 84" aria-hidden="true">
-          <circle class="spin-track" cx="42" cy="42" r="37"/>
-          <circle id="spinRingFill" class="spin-fill" cx="42" cy="42" r="37"/>
-        </svg>
-        <span class="spin-core">
-          <svg class="spin-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11c2.5-4.5 9-6 13-2.5 2.4 2.1 2.2 5.9-.5 7.4-2.2 1.2-5 .2-5.6-2-.5-1.7.7-3.4 2.5-3.4"/><path d="M16 5.5 19.5 8 16 10.5"/></svg>
-          <span class="spin-label">SPIN</span>
-        </span>
-      </button>
+      <div class="action-primary-row">
+        <div id="altControls" class="alt-controls" hidden aria-label="Airborne altitude controls">
+          <button id="btnClimbUp" class="alt-btn" type="button" aria-label="Ascend" aria-pressed="false" title="Hold to Ascend (Space)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6 5.5 15h13Z" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <button id="btnClimbDown" class="alt-btn" type="button" aria-label="Descend or Land" aria-pressed="false" title="Hold to Descend / Land (Q)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18 18.5 9h-13Z" fill="currentColor" stroke="none"/></svg>
+          </button>
+        </div>
+
+        <div class="action-main-col">
+          <button id="btnFlightMode" class="pill-btn flight-mode-btn" type="button" aria-pressed="false" title="Take Off / Land (E)">
+            <svg id="iconFly" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"/></svg>
+            <svg id="iconLand" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M12 5v14M6.5 13.5 12 19l5.5-5.5M5 21h14"/></svg>
+            <span class="pill-txt">FLY</span>
+          </button>
+
+          <button id="btnSpin" class="spin-btn jump-mode" type="button" aria-label="Jump">
+            <svg class="spin-svg" viewBox="0 0 84 84" aria-hidden="true">
+              <circle class="spin-track" cx="42" cy="42" r="37"/>
+              <circle id="spinRingFill" class="spin-fill" cx="42" cy="42" r="37"/>
+            </svg>
+            <span class="spin-core">
+              <svg id="iconJump" class="spin-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18V5M6.5 10.5 12 5l5.5 5.5M6 21h12"/></svg>
+              <svg id="iconSpin" class="spin-icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M4 11c2.5-4.5 9-6 13-2.5 2.4 2.1 2.2 5.9-.5 7.4-2.2 1.2-5 .2-5.6-2-.5-1.7.7-3.4 2.5-3.4"/><path d="M16 5.5 19.5 8 16 10.5"/></svg>
+              <span id="spinLabel" class="spin-label">JUMP</span>
+            </span>
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -184,31 +206,31 @@
       <div class="warp-grid">
         <button class="warp-card" type="button" data-warp="start">
           <strong>Start Rock</strong>
-          <span>Launch Summit · 16m</span>
+          <span>On Foot · Launch Peak</span>
         </button>
         <button class="warp-card" type="button" data-warp="valley">
           <strong>Valley Pass</strong>
-          <span>Bamboo Gorge · 26m</span>
+          <span>On Foot · Bamboo Gorge</span>
         </button>
         <button class="warp-card" type="button" data-warp="summit">
           <strong>Far Summit</strong>
-          <span>Golden Peak · 22m</span>
+          <span>On Foot · Golden Peak</span>
         </button>
         <button class="warp-card featured" type="button" data-warp="clouds">
           <strong>High Clouds</strong>
-          <span>Sunset Mist · 165m</span>
+          <span>Hover · Sunset Mist · 165m</span>
         </button>
         <button class="warp-card" type="button" data-warp="west">
           <strong>West Valley</strong>
-          <span>Spirit Rings · 55m</span>
+          <span>Hover · Spirit Rings · 55m</span>
         </button>
         <button class="warp-card" type="button" data-warp="east">
           <strong>East Ridge</strong>
-          <span>Painted Cliffs · 52m</span>
+          <span>Hover · Painted Cliffs · 52m</span>
         </button>
         <button class="warp-card wide" type="button" data-warp="north">
           <strong>North Peaks</strong>
-          <span>Highland Panorama · 58m</span>
+          <span>Hover · Highland Panorama · 58m</span>
         </button>
       </div>
 
@@ -245,7 +267,7 @@
     <div class="modal-card">
       <div class="modal-kicker">HANUMAN · MOBILE COCKPIT</div>
       <h2 class="modal-title">Flight Paused</h2>
-      <p class="modal-tip">Left thumb steers · Right sky drags 360° · Double-tap sky or SPIN to boost</p>
+      <p class="modal-tip">Left stick walks &amp; flies · Release to stop/hover · JUMP / FLY / ▲▼ · Right sky drags 360°</p>
 
       <div class="settings-grid">
         <button id="btnTilt" class="setting-toggle" type="button" aria-pressed="false">
@@ -269,6 +291,10 @@
             <option value="1">High</option>
           </select>
         </label>
+        <button id="btnAutoCruise" class="setting-toggle wide" type="button" aria-pressed="false">
+          <span class="setting-name">Auto-Fly Cruise</span>
+          <span class="setting-state">Hover</span>
+        </button>
       </div>
 
       <div class="modal-actions">

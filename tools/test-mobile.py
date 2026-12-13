@@ -1,4 +1,4 @@
-"""End-to-end Playwright WebGL verification for Khnorng Phsar Mobile Game (Portrait 390x844 & Landscape 844x390)."""
+"""End-to-end Playwright WebGL verification for Khnorng Phsar Mobile Physics, Walking, Jumping, Hover-Stop & Flight."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 import sys
@@ -45,6 +45,54 @@ with sync_playwright() as pw:
         page.screenshot(path=p, quality=90)
         print("SNAP:", p.name, flush=True)
 
+    def push_joystick(x0=95, y0=670, x1=110, y1=620, pid=11):
+        return page.evaluate(
+            """([x0, y0, x1, y1, pid]) => {
+              const view = document.getElementById('view');
+              const emit = (type, x, y, buttons) => {
+                view.dispatchEvent(new PointerEvent(type, {
+                  bubbles: true,
+                  cancelable: true,
+                  pointerId: pid,
+                  pointerType: 'touch',
+                  isPrimary: true,
+                  clientX: x,
+                  clientY: y,
+                  button: 0,
+                  buttons,
+                }));
+              };
+              emit('pointerdown', x0, y0, 1);
+              emit('pointermove', (x0 + x1) * 0.5, (y0 + y1) * 0.5, 1);
+              emit('pointermove', x1, y1, 1);
+              return {
+                joy: window.__mobileGame.joy,
+                inp: window.__mobileGame.readInput(),
+              };
+            }""",
+            [x0, y0, x1, y1, pid],
+        )
+
+    def release_joystick(x1=110, y1=620, pid=11):
+        return page.evaluate(
+            """([x1, y1, pid]) => {
+              const view = document.getElementById('view');
+              view.dispatchEvent(new PointerEvent('pointerup', {
+                bubbles: true,
+                cancelable: true,
+                pointerId: pid,
+                pointerType: 'touch',
+                isPrimary: true,
+                clientX: x1,
+                clientY: y1,
+                button: 0,
+                buttons: 0,
+              }));
+              return window.__mobileGame.joy;
+            }""",
+            [x1, y1, pid],
+        )
+
     # ------------------------------------------------------------------
     # PORTRAIT (390x844, touch mobile, DPR=2)
     # ------------------------------------------------------------------
@@ -64,95 +112,182 @@ with sync_playwright() as pw:
     assert title_state["titleVisible"] and title_state["btnExploreVisible"], f"Title screen not visible: {title_state}"
     snap("01-portrait-title")
 
-    # 2. Tap #btnExplore, wait for engine ready & explore mode, step 3.8s
+    # 2. Tap #btnExplore -> starts GROUNDED & STOPPED on Start Rock with JUMP button
     page.locator("#btnExplore").tap()
     page.wait_for_function("window.__mobileGame && window.__mobileGame.ready && window.__mobileGame.mode === 'explore'")
-    page.evaluate("window.__mobileGame.stepTest(3.8, { x: 0.1, y: 0.05 }, true)")
-    page.wait_for_timeout(120)
+    page.evaluate("window.__mobileGame.stepTest(0.6, { moveX: 0, moveZ: 0 }, true)")
+    page.wait_for_timeout(100)
 
-    # 3. Verify 40 open-world rings & portrait canvas aspect ratio (zero vertical stretching)
-    explore_state = page.evaluate("""() => ({
-      mode: window.__mobileGame.mode,
-      ringsTotal: window.__mobileGame.rings.total,
-      canvasSize: window.__mobileGame.canvasSize,
-      scrollWidth: document.documentElement.scrollWidth,
-      hudVisible: !document.getElementById('gameHud').hidden,
-    })""")
-    assert explore_state["ringsTotal"] == 40, f"Expected 40 open-world rings, got {explore_state}"
+    init_state = page.evaluate("""() => {
+      const g = window.__mobileGame;
+      const f = g.flight;
+      const altEl = document.getElementById('altControls');
+      return {
+        mode: g.mode,
+        ringsTotal: g.rings.total,
+        canvasSize: g.canvasSize,
+        scrollWidth: document.documentElement.scrollWidth,
+        hudVisible: !document.getElementById('gameHud').hidden,
+        locomotion: f.locomotion,
+        grounded: f.grounded,
+        speed: f.speed,
+        stateLabel: f.stateLabel,
+        spinText: document.getElementById('btnSpin').textContent.trim().toUpperCase(),
+        flightBtnText: (document.getElementById('btnFlightMode')?.textContent || '').trim().toUpperCase(),
+        altHidden: !altEl || altEl.hidden || getComputedStyle(altEl).display === 'none',
+      };
+    }""")
+    assert init_state["ringsTotal"] == 40, f"Expected 40 open-world rings, got {init_state}"
     expected_portrait_aspect = 390 / 844
-    portrait_aspect = explore_state["canvasSize"]["aspect"]
+    portrait_aspect = init_state["canvasSize"]["aspect"]
     assert abs(portrait_aspect - expected_portrait_aspect) < 0.08, (
         f"Portrait canvas aspect mismatch (vertical stretching?): got {portrait_aspect:.4f}, "
-        f"expected ~{expected_portrait_aspect:.4f}, canvasSize={explore_state['canvasSize']}"
+        f"expected ~{expected_portrait_aspect:.4f}, canvasSize={init_state['canvasSize']}"
     )
-    assert explore_state["scrollWidth"] <= 390, f"Horizontal overflow in portrait explore: {explore_state}"
-    assert explore_state["hudVisible"], f"Expected #gameHud visible in explore mode: {explore_state}"
-    snap("02-portrait-explore")
+    assert init_state["scrollWidth"] <= 390, f"Horizontal overflow in portrait explore: {init_state}"
+    assert init_state["hudVisible"], f"Expected #gameHud visible in explore mode: {init_state}"
+    assert init_state["locomotion"] == "ground" and init_state["grounded"] is True, (
+        f"Expected mobile Open World to start grounded: {init_state}"
+    )
+    assert init_state["speed"] < 0.05, f"Expected mobile Open World to start stopped (< 0.05), got {init_state}"
+    assert init_state["stateLabel"] == "STANDING", f"Expected STANDING at start, got {init_state}"
+    assert "JUMP" in init_state["spinText"], f"Expected #btnSpin to show JUMP on ground, got {init_state}"
+    assert "FLY" in init_state["flightBtnText"], f"Expected #btnFlightMode to show FLY on ground, got {init_state}"
+    assert init_state["altHidden"] is True, f"Expected #altControls hidden on ground, got {init_state}"
 
-    # 4. Simulate left-thumb touch joystick drag via PointerEvent on #view
-    before_joy = page.evaluate("({ az: window.__mobileGame.flight.azimuth, pitch: window.__mobileGame.flight.pitch })")
-    joy_check = page.evaluate("""() => {
-      const view = document.getElementById('view');
-      const emit = (type, x, y, buttons) => {
-        view.dispatchEvent(new PointerEvent(type, {
-          bubbles: true,
-          cancelable: true,
-          pointerId: 11,
-          pointerType: 'touch',
-          isPrimary: true,
-          clientX: x,
-          clientY: y,
-          button: 0,
-          buttons,
-        }));
-      };
-      emit('pointerdown', 95, 670, 1);
-      emit('pointermove', 115, 652, 1);
-      emit('pointermove', 135, 635, 1);
+    # 3. Left-thumb joystick walk push (95, 670) -> (103, 634) below sprint threshold walks Hanuman across Start Rock meadow
+    joy_walk = push_joystick(95, 670, 103, 634, pid=11)
+    assert joy_walk["joy"]["active"] is True, f"Expected touch joystick active: {joy_walk}"
+
+    walk_state = page.evaluate("""() => {
+      const g = window.__mobileGame;
+      g.stepTest(1.1, null, true);
+      const f = g.flight;
       return {
-        joy: window.__mobileGame.joy,
-        inp: window.__mobileGame.readInput(),
+        locomotion: f.locomotion,
+        grounded: f.grounded,
+        groundSpeed: f.groundSpeed,
+        walkCycle: f.walkCycle,
+        speed: f.speed,
+        stateLabel: f.stateLabel,
       };
     }""")
-    assert joy_check["joy"]["active"] is True, f"Expected touch joystick active: {joy_check}"
-    assert joy_check["inp"]["x"] > 0.2 and joy_check["inp"]["y"] > 0.2, (
-        f"Expected positive right/climb joystick input > 0.2, got {joy_check}"
+    assert walk_state["locomotion"] == "ground" and walk_state["grounded"] is True, (
+        f"Expected Hanuman grounded while walking: {walk_state}"
     )
+    assert walk_state["stateLabel"] == "WALKING", f"Expected stateLabel === 'WALKING', got {walk_state}"
+    assert walk_state["groundSpeed"] > 2.0, f"Expected groundSpeed > 2 while pushing joystick, got {walk_state}"
+    assert walk_state["walkCycle"] > 1.0, f"Expected walkCycle > 1 while pushing joystick, got {walk_state}"
+    snap("02-portrait-walk")
 
-    page.evaluate("window.__mobileGame.stepTest(0.8, null, true)")
-    page.wait_for_timeout(100)
-    after_joy = page.evaluate("({ az: window.__mobileGame.flight.azimuth, pitch: window.__mobileGame.flight.pitch })")
-    assert after_joy["az"] > before_joy["az"] + 0.08, (
-        f"Expected Hanuman to turn right via touch joystick: before={before_joy}, after={after_joy}"
-    )
-    assert after_joy["pitch"] > before_joy["pitch"] + 0.03, (
-        f"Expected Hanuman to climb via touch joystick: before={before_joy}, after={after_joy}"
-    )
-    snap("03-portrait-joystick")
-
-    # Release touch joystick
-    joy_released = page.evaluate("""() => {
-      const view = document.getElementById('view');
-      view.dispatchEvent(new PointerEvent('pointerup', {
-        bubbles: true,
-        cancelable: true,
-        pointerId: 11,
-        pointerType: 'touch',
-        isPrimary: true,
-        clientX: 135,
-        clientY: 635,
-        button: 0,
-        buttons: 0,
-      }));
-      return window.__mobileGame.joy;
+    # Release touch -> step 1.0s -> Hanuman stops cleanly
+    joy_rel = release_joystick(103, 634, pid=11)
+    assert joy_rel["active"] is False, f"Expected joystick inactive after pointerup: {joy_rel}"
+    stop_state = page.evaluate("""() => {
+      const g = window.__mobileGame;
+      g.stepTest(1.0, null, false);
+      const f = g.flight;
+      return { locomotion: f.locomotion, grounded: f.grounded, speed: f.speed, stateLabel: f.stateLabel };
     }""")
-    assert joy_released["active"] is False, f"Expected joystick inactive after pointerup: {joy_released}"
+    assert stop_state["speed"] < 0.15, f"Expected Hanuman to stop (< 0.15) after releasing joystick, got {stop_state}"
+    assert stop_state["stateLabel"] == "STANDING", f"Expected STANDING after releasing joystick, got {stop_state}"
 
-    # 5. Tap #btnSpin, open Warp bottom sheet (#btnMap), warp to High Clouds
+    # 4. Tap #btnSpin (JUMP!) -> grounded === false & gravity brings him cleanly back down
     page.locator("#btnSpin").tap()
-    recharge_after_spin = page.evaluate("window.__mobileGame.flight.recharge")
-    assert recharge_after_spin < 1.0, f"Expected spin boost to consume recharge (< 1), got {recharge_after_spin}"
+    jump_state = page.evaluate("""() => {
+      const g = window.__mobileGame;
+      g.stepTest(0.06, null, false);
+      return {
+        locomotion: g.flight.locomotion,
+        grounded: g.flight.grounded,
+        velY: g.flight.vel.y,
+        stateLabel: g.flight.stateLabel,
+      };
+    }""")
+    assert jump_state["grounded"] is False and jump_state["velY"] > 5.0, (
+        f"Expected physics jump on #btnSpin tap (grounded=false, velY>5), got {jump_state}"
+    )
 
+    land_state = page.evaluate("""() => {
+      const g = window.__mobileGame;
+      for (let i = 0; i < 24 && !g.flight.grounded; i++) {
+        g.stepTest(0.1, null, false);
+      }
+      return { locomotion: g.flight.locomotion, grounded: g.flight.grounded, stateLabel: g.flight.stateLabel };
+    }""")
+    assert land_state["grounded"] is True and land_state["locomotion"] == "ground", (
+        f"Expected real gravity to land Hanuman back on terrain, got {land_state}"
+    )
+
+    # 5. Tap #btnFlightMode (FLY!) -> locomotion === 'air', #altControls visible, #btnSpin switches to SPIN
+    page.locator("#btnFlightMode").tap()
+    fly_ui = page.evaluate("""() => {
+      const g = window.__mobileGame;
+      g.stepTest(0.25, null, true);
+      const vis = (id) => {
+        const el = document.getElementById(id);
+        if (!el || el.hidden) return false;
+        const cs = getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden';
+      };
+      return {
+        locomotion: g.flight.locomotion,
+        grounded: g.flight.grounded,
+        altVisible: vis('altControls'),
+        climbUpVisible: vis('btnClimbUp'),
+        climbDownVisible: vis('btnClimbDown'),
+        spinText: document.getElementById('btnSpin').textContent.trim().toUpperCase(),
+        flightBtnText: (document.getElementById('btnFlightMode')?.textContent || '').trim().toUpperCase(),
+      };
+    }""")
+    assert fly_ui["locomotion"] == "air" and fly_ui["grounded"] is False, f"Expected air mode after #btnFlightMode tap: {fly_ui}"
+    assert fly_ui["altVisible"] is True and fly_ui["climbUpVisible"] is True and fly_ui["climbDownVisible"] is True, (
+        f"Expected #altControls, #btnClimbUp & #btnClimbDown visible in air mode: {fly_ui}"
+    )
+    assert "SPIN" in fly_ui["spinText"], f"Expected #btnSpin to switch to SPIN in air mode, got {fly_ui}"
+    assert "LAND" in fly_ui["flightBtnText"], f"Expected #btnFlightMode to switch to LAND in air mode, got {fly_ui}"
+
+    # 6. Briefly hold #btnClimbUp to gain clean altitude, then push joystick in air -> fly -> snap -> release -> mid-air hover-stop!
+    climb_gain = page.evaluate("""() => {
+      const g = window.__mobileGame;
+      const btn = document.getElementById('btnClimbUp');
+      const y0 = g.flight.world.y;
+      btn.dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, cancelable: true, pointerId: 21, pointerType: 'touch', clientX: 0, clientY: 0, button: 0, buttons: 1,
+      }));
+      g.stepTest(0.65, null, false);
+      btn.dispatchEvent(new PointerEvent('pointerup', {
+        bubbles: true, cancelable: true, pointerId: 21, pointerType: 'touch', clientX: 0, clientY: 0, button: 0, buttons: 0,
+      }));
+      return g.flight.world.y - y0;
+    }""")
+    assert climb_gain > 2.5, f"Expected #btnClimbUp hold to ascend (> 2.5m), got {climb_gain:.2f}m"
+
+    joy_air = push_joystick(95, 670, 110, 620, pid=12)
+    assert joy_air["joy"]["active"] is True, f"Expected touch joystick active in air: {joy_air}"
+    air_fly = page.evaluate("""() => {
+      const g = window.__mobileGame;
+      g.stepTest(1.5, null, true);
+      const f = g.flight;
+      return { locomotion: f.locomotion, speed: f.speed, stateLabel: f.stateLabel };
+    }""")
+    assert air_fly["locomotion"] == "air" and air_fly["speed"] > 5.0, (
+        f"Expected forward flight in air via joystick, got {air_fly}"
+    )
+    snap("03-portrait-fly")
+
+    release_joystick(110, 620, pid=12)
+    hover_state = page.evaluate("""() => {
+      const g = window.__mobileGame;
+      g.stepTest(2.0, null, false);
+      const f = g.flight;
+      return { locomotion: f.locomotion, speed: f.speed, stateLabel: f.stateLabel };
+    }""")
+    assert hover_state["locomotion"] == "air", f"Expected still in air mode during hover-stop: {hover_state}"
+    assert hover_state["speed"] < 0.25, f"Expected mid-air hover-stop speed < 0.25, got {hover_state}"
+    assert hover_state["stateLabel"] == "HOVERING", f"Expected HOVERING after releasing joystick in air, got {hover_state}"
+
+    # 7. Open #warpSheet -> snap -> warp to High Clouds -> snap
     page.locator("#btnMap").tap()
     page.wait_for_timeout(280)
     sheet_visible = page.evaluate("""() => {
@@ -170,18 +305,18 @@ with sync_playwright() as pw:
     else:
         page.evaluate("() => { window.__mobileGame.warp('clouds'); window.__mobileGame.closeWarpSheet(); }")
     page.wait_for_timeout(160)
-    page.evaluate("window.__mobileGame.stepTest(1.0, { x: 0.12, y: 0.02 }, true)")
+    page.evaluate("window.__mobileGame.stepTest(0.8, { moveX: 0, moveZ: 0, climb: 0 }, true)")
     page.wait_for_timeout(120)
     snap("05-portrait-clouds")
 
     # ------------------------------------------------------------------
-    # LANDSCAPE (844x390) — dynamic orientation resize & Ridge Gate Run
+    # LANDSCAPE (844x390) — dynamic orientation resize, zero HUD overlap & Ridge Gate Run
     # ------------------------------------------------------------------
 
-    # 6. Rotate viewport to Landscape 844x390, verify dynamic aspect resize + Glide/Orbit toggles
+    # 8. Resize to Landscape 844x390, verify dynamic aspect resize + #btnOrbit + zero HUD overlap
     page.set_viewport_size({"width": 844, "height": 390})
     page.wait_for_timeout(350)
-    page.evaluate("window.__mobileGame.stepTest(0.8, { x: 0.08, y: 0.0 }, true)")
+    page.evaluate("window.__mobileGame.stepTest(0.6, { moveX: 0.08, moveZ: 0, climb: 0 }, true)")
     page.wait_for_timeout(100)
 
     land_state = page.evaluate("""() => ({
@@ -197,20 +332,51 @@ with sync_playwright() as pw:
     )
     assert land_state["scrollWidth"] <= 844, f"Horizontal overflow in landscape explore: {land_state}"
 
-    page.locator("#btnGlide").tap()
     page.locator("#btnOrbit").tap()
-    toggles = page.evaluate("""() => ({
-      slowGlide: window.__mobileGame.slowGlide,
-      orbitEnabled: window.__mobileGame.orbitEnabled,
-    })""")
-    assert toggles["slowGlide"] is True, f"Expected slowGlide === true after tapping #btnGlide, got {toggles}"
-    assert toggles["orbitEnabled"] is True, f"Expected orbitEnabled === true after tapping #btnOrbit, got {toggles}"
+    assert page.evaluate("window.__mobileGame.orbitEnabled") is True, "Expected orbitEnabled === true after tapping #btnOrbit"
 
-    page.evaluate("window.__mobileGame.stepTest(1.0, { x: 0.2, y: 0.0, slow: true }, true)")
+    overlap_check = page.evaluate("""() => {
+      const rect = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el || el.hidden) return null;
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return null;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return null;
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      };
+      const intersects = (a, b) => a && b && a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+      const topBar = rect('#gameHud .hud-top');
+      const topPill = rect('#gameHud .hud-pill');
+      const topTools = rect('#gameHud .hud-tools');
+      const cluster = rect('#actionCluster');
+      const pills = rect('#actionPills');
+      const mainCol = rect('#actionCluster .action-main-col');
+      const alt = rect('#altControls');
+      const joy = rect('#joyBase');
+      const issues = [];
+      if (intersects(topPill, topTools)) issues.push('hud-pill overlaps hud-tools');
+      if (intersects(topBar, cluster)) issues.push('hud-top overlaps actionCluster');
+      if (intersects(topBar, alt)) issues.push('hud-top overlaps altControls');
+      if (intersects(topBar, joy)) issues.push('hud-top overlaps joyBase');
+      if (intersects(joy, cluster)) issues.push('joyBase overlaps actionCluster');
+      if (intersects(pills, mainCol)) issues.push('actionPills overlaps action-main-col');
+      if (intersects(pills, alt)) issues.push('actionPills overlaps altControls');
+      if (intersects(alt, mainCol)) issues.push('altControls overlaps action-main-col');
+      for (const [name, r] of [['topPill', topPill], ['topTools', topTools], ['cluster', cluster], ['alt', alt], ['joy', joy]]) {
+        if (r && (r.left < -1 || r.top < -1 || r.right > window.innerWidth + 1 || r.bottom > window.innerHeight + 1)) {
+          issues.push(`${name} clipped outside viewport: ${JSON.stringify(r)}`);
+        }
+      }
+      return { issues, rects: { topBar, topPill, topTools, cluster, pills, mainCol, alt, joy } };
+    }""")
+    assert not overlap_check["issues"], f"Landscape HUD overlap/clipping detected: {overlap_check}"
+
+    page.evaluate("window.__mobileGame.stepTest(0.8, { moveX: 0.15, moveZ: 0, climb: 0 }, true)")
     page.wait_for_timeout(120)
     snap("06-landscape-explore")
 
-    # 7. Ridge Gate Run 22/22 on mobile -> seamless transition to Open World with non-blocking summit banner
+    # 9. Ridge Gate Run 22/22 on mobile -> seamless transition to Open World with non-blocking summit banner
     page.evaluate("window.__mobileGame.startGate()")
     page.wait_for_function("window.__mobileGame.mode === 'gate'")
     page.evaluate("""() => {
@@ -221,7 +387,7 @@ with sync_playwright() as pw:
         if (nxt && g.flight.flying && g.flight.recharge >= 1 && nxt.t - g.flight.t < 0.3) g.spin();
         g.stepTest(0.1, inp, false);
       }
-      g.stepTest(1.0, { x: 0.2, y: 0.12 }, true);
+      g.stepTest(1.0, { moveX: 0.2, moveZ: 1, y: 0.12 }, true);
     }""")
     page.wait_for_timeout(150)
 
@@ -239,4 +405,4 @@ with sync_playwright() as pw:
     browser.close()
 
 assert not errors, f"Console/Page errors detected: {errors}"
-print("ALL MOBILE PORTRAIT & LANDSCAPE CHECKS PASSED!", flush=True)
+print("ALL MOBILE PHYSICS, WALKING, JUMPING, HOVER-STOP & LANDSCAPE CHECKS PASSED!", flush=True)

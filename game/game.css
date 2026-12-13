@@ -318,6 +318,7 @@ h1 {
   font-weight: 700;
   letter-spacing: 0.12em;
   color: rgba(255, 223, 146, 0.78);
+  white-space: nowrap;
 }
 .stat-value {
   font-size: clamp(15px, 1.55cqw, 24px);
@@ -342,7 +343,7 @@ h1 {
 .hud-actions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
   gap: 6px;
   pointer-events: auto;
@@ -350,13 +351,14 @@ h1 {
 .hud-btn,
 .hud-select {
   height: 34px;
-  padding: 0 11px;
+  padding: 0 10px;
   border-radius: 999px;
   background: var(--glass);
   border: 1px solid var(--border);
   color: #fff6dc;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   backdrop-filter: blur(6px);
   cursor: pointer;
 }
@@ -374,15 +376,31 @@ h1 {
   border-color: var(--gold);
   color: var(--gold);
 }
+#btnFlightMode {
+  border-color: rgba(98, 242, 189, 0.55);
+  color: #dffef2;
+}
+#btnFlightMode.active {
+  background: rgba(255, 223, 146, 0.26);
+  border-color: var(--gold);
+  color: var(--gold);
+}
 .icon-btn {
   width: 34px;
   padding: 0;
+  flex: 0 0 34px;
 }
 .zone-pill {
-  min-width: 112px;
+  min-width: 128px;
 }
 .zone-val {
   font-size: clamp(13px, 1.25cqw, 18px);
+  white-space: nowrap;
+}
+@media (max-width: 1020px) {
+  .hud-actions {
+    flex-wrap: wrap;
+  }
 }
 .course-banner {
   position: absolute;
@@ -592,7 +610,7 @@ h1 {
   gap: 12px;
 }
 .boost-wrap {
-  width: min(340px, 50%);
+  width: min(440px, 56%);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -625,6 +643,9 @@ h1 {
   background: linear-gradient(90deg, #f59e0b, #ffe799);
   transition: width 0.05s linear;
 }
+#boostFill.ground {
+  background: linear-gradient(90deg, #10b981, #62f2bd);
+}
 #boostFill.charging {
   background: linear-gradient(90deg, #64748b, #cbd5e1);
 }
@@ -633,6 +654,7 @@ h1 {
   font-size: 12px;
   color: rgba(255, 244, 214, 0.84);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .spin-touch {
   pointer-events: auto;
@@ -644,6 +666,7 @@ h1 {
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.07em;
+  white-space: nowrap;
   box-shadow: 0 4px 16px rgba(245, 158, 11, 0.4);
 }
 .spin-touch.dim {

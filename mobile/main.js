@@ -1,8 +1,9 @@
-/* Hanuman at Khnorng Phsar — Mobile-First 3D Aerial Flight Edition
+/* Hanuman at Khnorng Phsar — Mobile-First 3D Walk & Aerial Flight Edition
    Dynamic Portrait + Landscape viewport resolution (zero stretching),
-   multi-touch dual-thumb cockpit (floating/resting left thumbstick,
-   radial-ring Spin Boost, right-side 360° sky orbit drag, optional
-   DeviceOrientation tilt steering, haptic feedback), and slide-up
+   multi-touch dual-thumb physics cockpit (stop-when-idle left thumbstick for
+   walk/run & hover-flight, context-smart JUMP/SPIN button, FLY/LAND toggle,
+   airborne ▲/▼ altitude hold controls, right-side 360° sky orbit drag,
+   optional DeviceOrientation tilt steering, haptic feedback), and slide-up
    Khnorng Phsar landmarks drawer sharing the core 3D engine & Vanthan score. */
 import * as T from 'three';
 import { worldMaterials, world } from '../src/world.js';
@@ -11,7 +12,7 @@ import { dancer } from '../src/dancer.js';
 import { wind } from '../src/wind.js';
 import { lens } from '../src/lens.js';
 import { shadow } from '../src/contact.js';
-import { V, pos, height, route, clamp } from '../src/path.js';
+import { V, pos, height, route, heading, clamp } from '../src/path.js';
 import { setCamera } from '../src/camera.js';
 import { Flight, TOTAL, makeGates, stars } from '../game/flight.js';
 import { createGateField, createFreeRings } from '../game/gates.js';
@@ -30,20 +31,14 @@ const ICON_AUDIO = svg('<path d="M4 9h4l5-5v16l-5-5H4ZM16 8q4 4 0 8M19 5q7 7 0 1
 const ICON_MUTE = svg('<path d="M3 9h4l5-5v16l-5-5H3ZM16 9l6 6M16 15l6-6"/>');
 
 const LANDMARKS = {
-  start: { label: 'Start Rock', dx: 0, s: 12, alt: 16, az: 0 },
-  valley: { label: 'Valley Pass', dx: 0, s: 330, alt: 26, az: 0 },
-  summit: { label: 'Far Summit', dx: 0, s: 825, alt: 22, az: Math.PI },
-  clouds: { label: 'High Clouds', dx: -40, s: 440, alt: 165, az: 0.2 },
-  west: { label: 'West Valley', dx: -320, s: 480, alt: 55, az: 0.85 },
-  east: { label: 'East Ridge', dx: 330, s: 460, alt: 52, az: -0.85 },
-  north: { label: 'North Peaks', dx: 0, s: -240, alt: 58, az: 0 },
+  start: { label: 'Start Rock', dx: 0, s: 0, alt: 0, az: heading(0), grounded: true },
+  valley: { label: 'Valley Pass', dx: 0, s: 339, alt: 0, az: heading(339), grounded: true },
+  summit: { label: 'Far Summit', dx: 0, s: 836, alt: 0, az: Math.PI, grounded: true },
+  clouds: { label: 'High Clouds', dx: -40, s: 440, alt: 165, az: 0.2, grounded: false },
+  west: { label: 'West Valley', dx: -320, s: 480, alt: 55, az: 0.85, grounded: false },
+  east: { label: 'East Ridge', dx: 330, s: 460, alt: 52, az: -0.85, grounded: false },
+  north: { label: 'North Peaks', dx: 0, s: -240, alt: 58, az: 0, grounded: false },
 };
-
-function compassLabel(az) {
-  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  const norm = ((az % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-  return dirs[Math.round((norm / (Math.PI * 2)) * 8) % 8];
-}
 
 function zoneName(p) {
   const s = -p.z;
@@ -103,8 +98,10 @@ let mode = 'title'; // 'title' | 'explore' | 'gate' | 'film'
 let paused = false;
 let invertY = false;
 let slowGlide = false;
+let autoCruise = false;
 let hapticsEnabled = true;
 let flight = null;
+let lastLocomotion = '';
 let exploreScore = 0;
 let exploreCombo = 1;
 let lastRingTime = -99;
@@ -114,6 +111,9 @@ let calloutTimer = 0;
 let resizeTimer = 0;
 let resetBlurNext = true;
 let best = loadBest();
+
+// Airborne altitude hold button state (multi-touch independent from left stick)
+const climbHold = { up: false, down: false, upId: null, downId: null };
 
 // 360° Orbit camera state (locked via #btnOrbit OR temporary via right-side sky drag)
 const liveOrbit = { enabled: false, yaw: 0, pitch: 0, zoom: 1 };
@@ -181,6 +181,23 @@ function hasSteerKey() {
   return false;
 }
 
+function resetClimbHold() {
+  climbHold.up = false;
+  climbHold.down = false;
+  climbHold.upId = null;
+  climbHold.downId = null;
+  const upBtn = el('btnClimbUp');
+  const downBtn = el('btnClimbDown');
+  if (upBtn) {
+    upBtn.classList.remove('active');
+    upBtn.setAttribute('aria-pressed', 'false');
+  }
+  if (downBtn) {
+    downBtn.classList.remove('active');
+    downBtn.setAttribute('aria-pressed', 'false');
+  }
+}
+
 function renderBestBadge() {
   const badge = el('bestBadge');
   if (!best) {
@@ -225,21 +242,51 @@ function syncSettingsUI() {
   hapBtn.setAttribute('aria-pressed', String(hapticsEnabled));
   hapBtn.querySelector('.setting-state').textContent = hapticsEnabled ? 'On' : 'Off';
 
+  const cruiseBtn = el('btnAutoCruise');
+  cruiseBtn.classList.toggle('active', autoCruise);
+  cruiseBtn.setAttribute('aria-pressed', String(autoCruise));
+  cruiseBtn.querySelector('.setting-state').textContent = autoCruise ? 'Auto-Fly' : 'Hover';
+
   el('pauseQualitySelect').value = el('qualitySelect').value;
 }
 
 function syncModeButtons() {
   const inExplore = mode === 'explore';
+  const isGround = inExplore && (!flight || flight.locomotion === 'ground');
+  const isAir = inExplore && flight?.locomotion === 'air';
+  lastLocomotion = flight?.locomotion || '';
+
+  el('actionPills').hidden = !inExplore;
+
   const btnGlide = el('btnGlide');
   btnGlide.hidden = !inExplore;
   btnGlide.classList.toggle('emerald-active', slowGlide);
   btnGlide.setAttribute('aria-pressed', String(slowGlide));
-  btnGlide.querySelector('.pill-txt').textContent = slowGlide ? 'Glide' : 'Cruise';
+  btnGlide.querySelector('.pill-txt').textContent = slowGlide ? 'Slow' : 'Glide';
 
   const btnOrbit = el('btnOrbit');
   btnOrbit.hidden = !inExplore;
   btnOrbit.classList.toggle('active', liveOrbit.enabled);
   btnOrbit.setAttribute('aria-pressed', String(liveOrbit.enabled));
+
+  const btnFlight = el('btnFlightMode');
+  btnFlight.hidden = !inExplore;
+  btnFlight.classList.toggle('emerald-active', isAir);
+  btnFlight.setAttribute('aria-pressed', String(isAir));
+  btnFlight.querySelector('.pill-txt').textContent = isAir ? 'LAND' : 'FLY';
+  el('iconFly').toggleAttribute('hidden', isAir);
+  el('iconLand').toggleAttribute('hidden', !isAir);
+
+  const altBox = el('altControls');
+  altBox.hidden = !isAir;
+  if (!isAir) resetClimbHold();
+
+  const btnSpin = el('btnSpin');
+  el('iconJump').toggleAttribute('hidden', !isGround);
+  el('iconSpin').toggleAttribute('hidden', isGround);
+  el('spinLabel').textContent = isGround ? 'JUMP' : 'SPIN';
+  btnSpin.setAttribute('aria-label', isGround ? 'Jump' : 'Spin Boost');
+  btnSpin.classList.toggle('jump-mode', isGround);
 
   el('courseWrap').hidden = inExplore;
   el('hudMainLabel').textContent = inExplore ? 'RINGS' : 'SCORE';
@@ -249,13 +296,23 @@ function syncModeButtons() {
   el('btnSheetExplore').classList.toggle('active', mode === 'explore');
   el('btnSheetGate').classList.toggle('active', mode === 'gate');
   el('btnSheetFilm').classList.toggle('active', mode === 'film');
+
+  syncSpinRing();
 }
 
 function syncSpinRing() {
+  const isGround = mode === 'explore' && (!flight || flight.locomotion === 'ground');
+  const btn = el('btnSpin');
+  if (isGround) {
+    const canAct = !flight || !!flight.grounded || !!flight.canDoubleJump;
+    el('spinRingFill').style.strokeDashoffset = canAct ? '0' : SPIN_CIRCUMFERENCE.toFixed(2);
+    btn.classList.toggle('charging', !canAct);
+    return;
+  }
   const r = flight ? clamp(flight.recharge, 0, 1) : 1;
   const ready = r >= 1 && !!flight?.flying;
   el('spinRingFill').style.strokeDashoffset = (SPIN_CIRCUMFERENCE * (1 - r)).toFixed(2);
-  el('btnSpin').classList.toggle('charging', !ready);
+  btn.classList.toggle('charging', !ready);
 }
 
 function showCallout(text, tone = 'gold') {
@@ -385,6 +442,7 @@ function resetJoystick() {
 
 function resetPointerDrags() {
   resetJoystick();
+  resetClimbHold();
   if (skyOrbit.active) {
     skyOrbit.active = false;
     skyOrbit.id = null;
@@ -417,24 +475,72 @@ function activeOrbit() {
 }
 
 function readInput() {
-  let kx = 0;
-  let ky = 0;
-  if (hasSteerKey()) {
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) kx -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) kx += 1;
-    if (keys.has('KeyW') || keys.has('ArrowUp')) ky += 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) ky -= 1;
-  } else if (joy.active) {
-    kx = joy.x + (tilt.enabled ? tilt.x * 0.25 : 0);
-    ky = joy.y + (tilt.enabled ? tilt.y * 0.25 : 0);
-  } else if (tilt.enabled) {
-    kx = tilt.x;
-    ky = tilt.y;
+  // Ridge Gate Run keeps exact cross-track (x, y) steering unchanged
+  if (mode === 'gate') {
+    let kx = 0;
+    let ky = 0;
+    if (hasSteerKey()) {
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) kx -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) kx += 1;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) ky += 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) ky -= 1;
+    } else if (joy.active) {
+      kx = joy.x + (tilt.enabled ? tilt.x * 0.25 : 0);
+      ky = joy.y + (tilt.enabled ? tilt.y * 0.25 : 0);
+    } else if (tilt.enabled) {
+      kx = tilt.x;
+      ky = tilt.y;
+    }
+    kx = clamp(kx, -1, 1);
+    ky = clamp(ky, -1, 1);
+    if (invertY) ky = -ky;
+    return { x: kx, y: ky, slow: slowGlide };
   }
-  kx = clamp(kx, -1, 1);
-  ky = clamp(ky, -1, 1);
-  if (invertY) ky = -ky;
-  return { x: kx, y: ky, slow: slowGlide };
+
+  // Open World Physics: Stop-when-idle on ground & mid-air hover-stop
+  const isGround = !flight || flight.locomotion === 'ground';
+  let moveX = 0;
+  let moveZ = 0;
+  let climb = 0;
+  let pitchY = 0;
+  let sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+
+  if (hasSteerKey()) {
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) moveX -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) moveX += 1;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) moveZ += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) moveZ -= 1;
+  } else if (joy.active) {
+    moveX = joy.x + (tilt.enabled ? tilt.x * 0.25 : 0);
+    moveZ = joy.y;
+    if (isGround && joy.y > 0.78) sprint = true;
+  } else if (tilt.enabled) {
+    moveX = tilt.x;
+    if (isGround) moveZ = tilt.y;
+    else if (autoCruise) pitchY = invertY ? -tilt.y : tilt.y;
+  }
+
+  if (!isGround) {
+    if (climbHold.up || keys.has('Space')) climb += 1;
+    if (climbHold.down || keys.has('KeyQ') || keys.has('ControlLeft') || keys.has('ControlRight')) climb -= 1;
+    if (climb !== 0) pitchY = climb * 0.35;
+  }
+
+  moveX = clamp(moveX, -1, 1);
+  moveZ = clamp(moveZ, -1, 1);
+  climb = clamp(climb, -1, 1);
+  pitchY = clamp(pitchY, -1, 1);
+
+  return {
+    moveX,
+    moveZ,
+    climb,
+    x: moveX,
+    y: pitchY,
+    sprint,
+    cruise: autoCruise,
+    slow: slowGlide,
+  };
 }
 
 function triggerSpin() {
@@ -450,12 +556,79 @@ function triggerSpin() {
   return ok;
 }
 
+function triggerJump() {
+  if (!flight || paused || mode !== 'explore') return false;
+  const ok = flight.jump?.() || false;
+  if (ok) {
+    handleEvents();
+    syncModeButtons();
+    updateHud();
+  }
+  return ok;
+}
+
+function doTakeOff() {
+  if (!flight || paused || mode !== 'explore') return false;
+  const ok = flight.takeOff?.() || false;
+  if (ok) {
+    handleEvents();
+    syncModeButtons();
+    updateHud();
+  }
+  return ok;
+}
+
+function doDropToGround() {
+  if (!flight || paused || mode !== 'explore') return false;
+  resetClimbHold();
+  const ok = flight.dropToGround?.() || false;
+  if (ok) {
+    haptic(12);
+    handleEvents();
+    syncModeButtons();
+    updateHud();
+    showCallout('DROPPING TO LAND', 'emerald');
+  }
+  return ok;
+}
+
+function toggleFlightMode() {
+  if (!flight || paused || mode !== 'explore') return null;
+  const loc = flight.toggleFlight?.() ?? flight.locomotion;
+  if (loc === 'ground') {
+    resetClimbHold();
+    haptic(12);
+    handleEvents();
+    showCallout('DROPPING TO LAND', 'emerald');
+  } else {
+    handleEvents();
+  }
+  syncModeButtons();
+  updateHud();
+  return loc;
+}
+
+function triggerPrimaryAction() {
+  if (!flight || paused || (mode !== 'explore' && mode !== 'gate')) return false;
+  if (mode === 'explore' && flight.locomotion === 'ground') {
+    return triggerJump();
+  }
+  return triggerSpin();
+}
+
 function toggleGlide() {
   if (mode !== 'explore') return;
   slowGlide = !slowGlide;
   haptic(8);
   syncModeButtons();
-  showCallout(slowGlide ? 'SLOW GLIDE · 12 M/S' : 'CRUISE · 27 M/S', slowGlide ? 'emerald' : 'gold');
+  showCallout(slowGlide ? 'SLOW GLIDE · PRECISION' : 'FULL SPEED', slowGlide ? 'emerald' : 'gold');
+}
+
+function toggleAutoCruise() {
+  autoCruise = !autoCruise;
+  haptic(8);
+  syncSettingsUI();
+  showCallout(autoCruise ? 'AUTO-FLY CRUISE ON' : 'HOVER-STOP MODE', autoCruise ? 'emerald' : 'gold');
 }
 
 function toggleOrbit() {
@@ -626,6 +799,7 @@ async function startFlight(openWorld = true) {
   mode = openWorld ? 'explore' : 'gate';
   paused = false;
   slowGlide = false;
+  autoCruise = false;
   liveOrbit.enabled = false;
   liveOrbit.yaw = 0;
   liveOrbit.pitch = 0;
@@ -743,9 +917,15 @@ function handleEvents() {
     if (ev.type === 'launch') {
       sfx.playLaunch();
       haptic(22);
-      showCallout(mode === 'explore' ? 'OPEN SKIES — EXPLORE!' : 'TAKEOFF!', 'gold');
+      showCallout(mode === 'explore' ? 'TAKING OFF — HOVER & FLY!' : 'TAKEOFF!', 'gold');
     } else if (ev.type === 'land') {
       sfx.playLand();
+      haptic(18);
+    } else if (ev.type === 'jump') {
+      sfx.playJump?.();
+      haptic(10);
+    } else if (ev.type === 'step') {
+      sfx.playStep?.(ev.run);
     } else if (ev.type === 'pass') {
       sfx.playGatePass(ev.combo, ev.center, ev.trick);
       haptic(ev.center || ev.trick ? [14, 22, 22] : 14);
@@ -813,9 +993,21 @@ function updateGatePointer() {
 
 function updateHud() {
   if (!flight) return;
-  const agl = Math.max(0, Math.round(flight.world.y - height(flight.world.x, -flight.world.z)));
-  const headingAz = Math.atan2(flight.track.dir.x, -flight.track.dir.z);
-  el('hudZone').textContent = `${zoneName(flight.world)} · ${compassLabel(headingAz)}`;
+  if (flight.locomotion !== lastLocomotion) {
+    syncModeButtons();
+  }
+  const agl = flight.grounded
+    ? 0
+    : Math.max(0, Math.round(flight.world.y - height(flight.world.x, -flight.world.z)));
+  const st = flight.stateLabel || (flight.locomotion === 'ground' ? 'STANDING' : 'FLYING');
+  const isAir = mode === 'gate' || flight.locomotion === 'air';
+
+  el('hudZone').textContent = zoneName(flight.world);
+  const stateEl = el('hudState');
+  stateEl.textContent = st;
+  stateEl.classList.toggle('air', isAir);
+  stateEl.classList.toggle('slide', st === 'SLIDING');
+  el('hudStateDot').classList.toggle('air', isAir);
   el('hudSpeed').textContent = `${Math.round(flight.speed)} m/s`;
 
   if (mode === 'gate') {
@@ -993,16 +1185,17 @@ function warpTo(key) {
     if (engine.gateField) engine.gateField.setVisible(false);
     engine.freeRings.reset();
     engine.freeRings.setVisible(true);
-    syncModeButtons();
   }
   const x = route(lm.s) + lm.dx;
-  flight.teleport(x, lm.s, lm.alt, lm.az);
+  flight.teleport(x, lm.s, lm.alt, lm.az, !!lm.grounded);
+  resetClimbHold();
   chaseCam.reset();
   resetBlurNext = true;
   closeWarpSheet();
   sfx.playSpin();
   haptic([12, 18, 28]);
-  showCallout(`WARPED TO ${lm.label.toUpperCase()}`, 'gold');
+  syncModeButtons();
+  showCallout(`WARPED TO ${lm.label.toUpperCase()}`, lm.grounded ? 'gold' : 'emerald');
   updateHud();
   return true;
 }
@@ -1031,19 +1224,56 @@ document.querySelectorAll('[data-warp]').forEach((btn) => {
 
 el('btnGlide').onclick = () => toggleGlide();
 el('btnOrbit').onclick = () => toggleOrbit();
+el('btnFlightMode').onclick = () => {
+  sfx.unlock();
+  toggleFlightMode();
+};
 
-// Zero-latency Spin Boost button (instant on pointerdown + accessible via click)
+// Multi-touch Airborne Altitude Hold Buttons (▲ Ascend / ▼ Descend & Land)
+function bindClimbHold(btn, key) {
+  const idKey = `${key}Id`;
+  const release = (e) => {
+    if (e && climbHold[idKey] !== null && e.pointerId !== climbHold[idKey]) return;
+    climbHold[key] = false;
+    climbHold[idKey] = null;
+    btn.classList.remove('active');
+    btn.setAttribute('aria-pressed', 'false');
+  };
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    sfx.unlock();
+    if (paused || mode !== 'explore' || flight?.locomotion !== 'air') return;
+    try {
+      btn.setPointerCapture(e.pointerId);
+    } catch {}
+    climbHold[key] = true;
+    climbHold[idKey] = e.pointerId;
+    btn.classList.add('active');
+    btn.setAttribute('aria-pressed', 'true');
+    haptic(6);
+  });
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('lostpointercapture', release);
+}
+
+bindClimbHold(el('btnClimbUp'), 'up');
+bindClimbHold(el('btnClimbDown'), 'down');
+
+// Zero-latency Context-Smart JUMP / SPIN button (instant on pointerdown + deduped click)
 let spinPointerMs = 0;
 el('btnSpin').addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  e.stopPropagation();
   sfx.unlock();
   spinPointerMs = performance.now();
-  triggerSpin();
+  triggerPrimaryAction();
 });
 el('btnSpin').addEventListener('click', () => {
   if (performance.now() - spinPointerMs < 450) return;
   sfx.unlock();
-  triggerSpin();
+  triggerPrimaryAction();
 });
 
 el('btnMute').onclick = el('btnFilmMute').onclick = () => {
@@ -1067,6 +1297,7 @@ el('btnHaptics').onclick = () => {
   if (hapticsEnabled) haptic(12);
   syncSettingsUI();
 };
+el('btnAutoCruise').onclick = () => toggleAutoCruise();
 
 el('qualitySelect').onchange = () => {
   el('pauseQualitySelect').value = el('qualitySelect').value;
@@ -1175,13 +1406,13 @@ canvasEl.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Right 42% of canvas (or second thumb while steering): 360° sky orbit drag + double-tap Spin Boost
+  // Right 42% of canvas (or second thumb while steering): 360° sky orbit drag + double-tap Jump/Spin
   if (!skyOrbit.active) {
     if (!isRightMouse) {
       const now = performance.now();
       if (now - lastSkyTapMs < 320 && Math.hypot(e.clientX - lastSkyTapX, e.clientY - lastSkyTapY) < 64) {
         lastSkyTapMs = 0;
-        triggerSpin();
+        triggerPrimaryAction();
       } else {
         lastSkyTapMs = now;
         lastSkyTapX = e.clientX;
@@ -1253,7 +1484,7 @@ canvasEl.addEventListener('pointermove', (e) => {
     return;
   }
 
-  // 2. Right-Side Sky Drag 360° Orbit
+  // 2. Right-Side Sky Drag 360° Orbit (works in both ground and air modes)
   if (skyOrbit.active && e.pointerId === skyOrbit.id) {
     const dx = e.clientX - skyOrbit.lastX;
     const dy = e.clientY - skyOrbit.lastY;
@@ -1320,6 +1551,10 @@ canvasEl.addEventListener(
 
 // Keyboard support (tablets with keyboards & desktop testing)
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
+    keys.add(e.code);
+    return;
+  }
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   if (document.activeElement?.tagName === 'SELECT') return;
   keys.add(e.code);
@@ -1350,7 +1585,15 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
   }
   if (e.code === 'Space') {
-    if (!e.repeat) triggerSpin();
+    if (mode === 'gate') {
+      if (!e.repeat) triggerSpin();
+    } else if (!e.repeat && flight?.locomotion === 'ground') {
+      triggerJump();
+    }
+  } else if (e.code === 'KeyE') {
+    if (!e.repeat && mode === 'explore') toggleFlightMode();
+  } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+    if (!e.repeat && mode === 'explore' && flight?.locomotion === 'air') triggerSpin();
   } else if (e.code === 'KeyC') {
     if (!e.repeat && mode === 'explore') toggleGlide();
   } else if (e.code === 'KeyV') {
@@ -1405,11 +1648,20 @@ window.__mobileGame = {
   get slowGlide() {
     return slowGlide;
   },
+  get autoCruise() {
+    return autoCruise;
+  },
   get orbitEnabled() {
     return liveOrbit.enabled;
   },
   get tiltEnabled() {
     return tilt.enabled;
+  },
+  get locomotion() {
+    return flight?.locomotion || null;
+  },
+  get stateLabel() {
+    return flight?.stateLabel || '';
   },
   get canvasSize() {
     return {
@@ -1426,7 +1678,12 @@ window.__mobileGame = {
   startFilm: () => startFilmMode(),
   warp: (k) => warpTo(k),
   spin: () => triggerSpin(),
+  jump: () => triggerJump(),
+  takeOff: () => doTakeOff(),
+  dropToGround: () => doDropToGround(),
+  toggleFlight: () => toggleFlightMode(),
   toggleGlide: () => toggleGlide(),
+  toggleAutoCruise: () => toggleAutoCruise(),
   toggleOrbit: () => toggleOrbit(),
   openWarpSheet: () => openWarpSheet(),
   closeWarpSheet: () => closeWarpSheet(),
@@ -1440,6 +1697,9 @@ window.__mobileGame = {
       flight.advance(step, curInp);
       chaseCam.update(engine.cam, flight, step, activeOrbit());
       handleEvents();
+    }
+    if (flight.locomotion !== lastLocomotion) {
+      syncModeButtons();
     }
     if (doRender) {
       resetBlurNext = true;

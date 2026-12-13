@@ -444,12 +444,12 @@ h1 {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: rgba(255, 240, 206, 0.86);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .loc-dot {
@@ -458,9 +458,38 @@ h1 {
   flex-shrink: 0;
   transform: rotate(45deg);
   background: var(--gold);
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.loc-dot.air {
+  background: var(--emerald);
+  box-shadow: 0 0 8px rgba(98, 242, 189, 0.72);
+}
+
+#hudZone {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#hudState {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--gold-bright);
+}
+
+#hudState.air {
+  color: var(--emerald);
+}
+
+#hudState.slide {
+  color: #fca5a5;
 }
 
 #hudSpeed {
+  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
   color: rgba(255, 223, 146, 0.82);
 }
@@ -780,7 +809,7 @@ h1 {
 /* Right Thumb Action Cluster */
 .action-cluster {
   position: absolute;
-  right: max(18px, env(safe-area-inset-right));
+  right: max(16px, env(safe-area-inset-right));
   bottom: max(22px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
@@ -792,19 +821,34 @@ h1 {
 
 .action-pills {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.action-primary-row {
+  display: flex;
+  flex-direction: row;
   align-items: flex-end;
+  gap: 10px;
+}
+
+.action-main-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 8px;
 }
 
 .pill-btn {
-  min-height: 36px;
-  padding: 0 13px;
+  min-height: 34px;
+  padding: 0 11px;
   border-radius: 999px;
   background: var(--glass);
   border: 1px solid var(--border);
   color: #fff6dc;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.03em;
   box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 250, 232, 0.14);
@@ -831,13 +875,67 @@ h1 {
   box-shadow: 0 0 16px rgba(98, 242, 189, 0.32), var(--shadow);
 }
 
-/* 76x76 Circular Golden Spin Boost Button with Radial Recharge Ring */
+.flight-mode-btn {
+  min-width: 76px;
+  min-height: 34px;
+  padding: 0 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  background: linear-gradient(180deg, rgba(44, 29, 86, 0.86), rgba(18, 12, 42, 0.88));
+  border-color: rgba(255, 223, 146, 0.56);
+  color: var(--gold-bright);
+}
+
+.flight-mode-btn.emerald-active {
+  background: rgba(26, 74, 62, 0.78);
+  border-color: var(--emerald);
+  color: var(--emerald);
+  box-shadow: 0 0 18px rgba(98, 242, 189, 0.32), var(--shadow);
+}
+
+/* Airborne Altitude Hold Controls (▲ / ▼) */
+.alt-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.alt-btn {
+  width: 46px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid rgba(98, 242, 189, 0.42);
+  color: var(--emerald);
+  box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  touch-action: none;
+  transition: transform 0.08s ease, background-color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.alt-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.alt-btn:active,
+.alt-btn.active {
+  transform: scale(0.93);
+  background: rgba(98, 242, 189, 0.28);
+  border-color: var(--emerald);
+  color: #e6fff6;
+  box-shadow: 0 0 18px rgba(98, 242, 189, 0.48), var(--shadow);
+}
+
+/* 76x76 Circular Golden JUMP / SPIN Button with Radial Recharge Ring */
 .spin-btn {
   position: relative;
   width: 76px;
   height: 76px;
   border-radius: 50%;
   padding: 0;
+  touch-action: none;
   transition: transform 0.1s ease;
 }
 
@@ -885,6 +983,11 @@ h1 {
     0 8px 24px rgba(245, 158, 11, 0.45),
     inset 0 2px 0 rgba(255, 255, 240, 0.78);
   transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+}
+
+.spin-btn.jump-mode .spin-fill {
+  stroke: #ffe599;
+  filter: drop-shadow(0 0 6px rgba(255, 224, 130, 0.85));
 }
 
 .spin-icon {
@@ -1232,6 +1335,10 @@ h1 {
   border-color: var(--gold);
 }
 
+.setting-toggle.wide {
+  grid-column: 1 / -1;
+}
+
 .setting-name {
   font-size: 11px;
   font-weight: 600;
@@ -1414,23 +1521,48 @@ h1 {
     height: 44px;
   }
 
-  /* Put Glide/360 pills neatly beside Spin in landscape so vertical sky stays wide open */
+  /* Compact horizontal right cluster in landscape so vertical sky & top bar stay completely clear */
   .action-cluster {
     flex-direction: row;
     align-items: flex-end;
-    right: max(22px, env(safe-area-inset-right));
+    right: max(20px, env(safe-area-inset-right));
     bottom: max(16px, env(safe-area-inset-bottom));
-    gap: 10px;
+    gap: 8px;
   }
 
   .action-pills {
-    gap: 7px;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+  }
+
+  .action-primary-row {
+    gap: 8px;
+  }
+
+  .action-main-col {
+    gap: 6px;
   }
 
   .pill-btn {
-    min-height: 34px;
-    padding: 0 11px;
+    min-height: 32px;
+    padding: 0 10px;
     font-size: 11px;
+  }
+
+  .flight-mode-btn {
+    min-width: 76px;
+    min-height: 32px;
+  }
+
+  .alt-controls {
+    gap: 6px;
+  }
+
+  .alt-btn {
+    width: 44px;
+    height: 36px;
+    border-radius: 12px;
   }
 
   /* Compact 4-column landscape warp drawer */
@@ -1473,7 +1605,7 @@ h1 {
   }
 
   .modal-card {
-    width: min(520px, 100%);
+    width: min(580px, 100%);
     padding: 14px 16px;
   }
 
@@ -1486,9 +1618,13 @@ h1 {
   }
 
   .settings-grid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     gap: 6px;
     margin-bottom: 10px;
+  }
+
+  .setting-toggle.wide {
+    grid-column: auto;
   }
 
   .setting-toggle,

@@ -1,5 +1,7 @@
 import * as T from 'three';
-import { V, sun, pos, travel, height, startRock, endRock, ease, max, clamp } from './path.js';
+import { V, sun, pos, travel, height, route, startRock, endRock, ease, max, mix, clamp } from './path.js';
+const startX = route(0);
+const endX = route(836);
 export function shadow(u, size=320) {
   const scale = size / 6;
   let canvas = document.createElement('canvas');
@@ -14,12 +16,19 @@ export function shadow(u, size=320) {
     u.heelL.value.set(0, -0.063, 0.06).applyMatrix4(bones[0].foot.matrixWorld);
     u.heelR.value.set(0, -0.063, 0.06).applyMatrix4(bones[1].foot.matrixWorld);
     let root = base.position;
-    let bottom =
-      !free && travel(t) < 1.2
-        ? startRock
-        : !free && travel(t) > 834
-          ? endRock
-          : height(root.x, -root.z);
+    let bottom;
+    if (!free && travel(t) < 1.2) {
+      bottom = startRock;
+    } else if (!free && travel(t) > 834) {
+      bottom = endRock;
+    } else {
+      const s = -root.z;
+      bottom = height(root.x, s);
+      const dStart = Math.hypot(root.x - startX, s);
+      if (dStart < 4.5) bottom = max(bottom, mix(bottom, startRock, 1 - ease(1.8, 4.5, dStart)));
+      const dEnd = Math.hypot(root.x - endX, s - 836);
+      if (dEnd < 4.5) bottom = max(bottom, mix(bottom, endRock, 1 - ease(1.8, 4.5, dEnd)));
+    }
     let alpha = ease(5.5, 1.2, root.y - bottom);
     if(!painted && alpha<=.002)return;
     ctx.clearRect(0, 0, size, size);
