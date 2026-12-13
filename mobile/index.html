@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#120d26">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>ហនុមាន · Hanuman at Khnorng Phsar — Mobile 3D Flight</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<main id="frame" aria-label="Hanuman at Khnorng Phsar Mobile 3D Flight">
+  <canvas id="view" hidden aria-label="3D open-world flight scene over Khnorng Phsar"></canvas>
+
+  <!-- Mobile Title Screen (Portrait + Landscape Responsive) -->
+  <section id="titleCard">
+    <div class="poster" aria-hidden="true"></div>
+    <div class="title-content">
+      <div class="title-hero">
+        <div class="place"><span class="bar"></span>Khnorng Phsar<span class="star"></span>Cambodia<span class="bar"></span></div>
+        <h1 lang="km">ហនុមាន</h1>
+        <div class="latin">HANUMAN <span class="latin-dot">·</span> MOBILE</div>
+        <div class="tagline">Open-World 3D Aerial Flight · Vanthan Khmer Score</div>
+        <div id="bestBadge" class="best-badge" hidden></div>
+      </div>
+
+      <div class="title-cta">
+        <button id="btnExplore" class="primary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.8Q6.5 3 8.2 4L20 11Q21.8 12 20 13L8.2 20Q6.5 21 6.5 19.2Z" stroke="none" fill="currentColor"/></svg>
+          <span>Play &amp; Explore</span>
+        </button>
+
+        <div class="sub-choices">
+          <button id="btnGateRun" class="secondary" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>Ridge Gate Run</span>
+          </button>
+          <button id="btnFilm" class="ghost" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9.5 15 12l-5 2.5Z" stroke="none" fill="currentColor"/></svg>
+            <span>3D Film</span>
+          </button>
+        </div>
+
+        <div class="title-meta">
+          <label class="meta-pill" aria-label="Graphics quality">
+            <span>Quality</span>
+            <select id="qualitySelect">
+              <option value="auto" selected>Auto</option>
+              <option value="-1">Fast</option>
+              <option value="0">Balanced</option>
+              <option value="1">High</option>
+            </select>
+          </label>
+          <a class="meta-pill meta-link" href="./index.html">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+            <span>Desktop Edition</span>
+          </a>
+        </div>
+        <p id="status" role="status"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Active Mobile Flight HUD -->
+  <div id="gameHud" hidden>
+    <!-- Compact Top Bar -->
+    <header class="hud-top">
+      <div class="hud-pill" aria-live="off">
+        <div class="hud-metrics">
+          <span class="hud-stat"><span class="hud-lbl" id="hudMainLabel">RINGS</span><strong class="hud-val" id="hudMainVal">0/40</strong></span>
+          <span class="hud-sep" aria-hidden="true">·</span>
+          <span class="hud-stat"><span class="hud-lbl" id="hudSubLabel">ALT</span><strong class="hud-val" id="hudSubVal">0m</strong></span>
+          <span id="hudCombo" class="combo-pill" hidden>×2</span>
+        </div>
+        <div class="hud-loc">
+          <span class="loc-dot" aria-hidden="true"></span>
+          <span id="hudZone">Start Rock · N</span>
+          <span class="hud-sep" aria-hidden="true">·</span>
+          <span id="hudSpeed">0 m/s</span>
+        </div>
+      </div>
+
+      <nav class="hud-tools" aria-label="Game controls">
+        <button id="btnMap" class="tool-btn" type="button" aria-label="Landmarks and Modes" title="Landmarks &amp; Modes">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 1 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/></svg>
+        </button>
+        <button id="btnMute" class="tool-btn" type="button" aria-label="Mute" title="Mute / Unmute"></button>
+        <button id="btnPause" class="tool-btn" type="button" aria-label="Pause and Settings" title="Settings &amp; Pause">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M6.5 5h3.8v14H6.5zM13.7 5h3.8v14h-3.8z"/></svg>
+        </button>
+      </nav>
+    </header>
+
+    <!-- Slim Ridge Gate Run Progress Strip -->
+    <div class="course-wrap" id="courseWrap" hidden>
+      <span class="course-cap">Start</span>
+      <div class="course-track"><div id="courseFill"></div></div>
+      <span class="course-cap">Summit</span>
+    </div>
+
+    <!-- Non-Blocking Summit Triumph Banner -->
+    <div id="courseBanner" class="course-banner" hidden role="status">
+      <div class="banner-head">
+        <span id="bannerStars" class="banner-stars"></span>
+        <strong id="bannerTitle">Summit Reached!</strong>
+      </div>
+      <div id="bannerStats" class="banner-stats"></div>
+      <div class="banner-btns">
+        <button id="btnBannerReplay" class="banner-primary" type="button">Replay Gate Run</button>
+        <button id="btnBannerClose" class="banner-ghost" type="button">Keep Exploring ✕</button>
+      </div>
+    </div>
+
+    <!-- Screen-Space Nearest Ring / Next Gate Guide -->
+    <div id="gatePointer" hidden aria-hidden="true">
+      <div class="pointer-arrow"></div>
+      <span id="gateDist"></span>
+    </div>
+
+    <!-- Center Callout & Outer Horizon Wind Notice -->
+    <div id="callout" aria-live="polite"></div>
+    <div id="edgeWarn" hidden>Mountain Wind Turning Back</div>
+
+    <!-- Left Floating / Resting Thumbstick Layer -->
+    <div id="joyZone" aria-hidden="true">
+      <div id="joyBase">
+        <span class="joy-pip pip-n"></span>
+        <span class="joy-pip pip-s"></span>
+        <span class="joy-pip pip-w"></span>
+        <span class="joy-pip pip-e"></span>
+        <div id="joyKnob"></div>
+      </div>
+    </div>
+
+    <!-- Right Thumb Action Cluster -->
+    <div id="actionCluster" class="action-cluster">
+      <div class="action-pills">
+        <button id="btnGlide" class="pill-btn" type="button" aria-pressed="false" title="Toggle Slow Glide (C)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5C12 5 6 10 4 19c4-3 8-3.5 11.5-3.5-2.5 2-4 3.5-5 4.5 5.5-.5 9.5-5.2 9.5-15Z"/></svg>
+          <span class="pill-txt">Cruise</span>
+        </button>
+        <button id="btnOrbit" class="pill-btn" type="button" aria-pressed="false" title="Toggle 360° Orbit Camera (V)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="4.6"/><path d="M15.5 7.6 18 6l-.4 3"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/></svg>
+          <span class="pill-txt">360°</span>
+        </button>
+      </div>
+
+      <button id="btnSpin" class="spin-btn" type="button" aria-label="Spin Boost">
+        <svg class="spin-svg" viewBox="0 0 84 84" aria-hidden="true">
+          <circle class="spin-track" cx="42" cy="42" r="37"/>
+          <circle id="spinRingFill" class="spin-fill" cx="42" cy="42" r="37"/>
+        </svg>
+        <span class="spin-core">
+          <svg class="spin-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11c2.5-4.5 9-6 13-2.5 2.4 2.1 2.2 5.9-.5 7.4-2.2 1.2-5 .2-5.6-2-.5-1.7.7-3.4 2.5-3.4"/><path d="M16 5.5 19.5 8 16 10.5"/></svg>
+          <span class="spin-label">SPIN</span>
+        </span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Slide-Up Landmarks & Modes Drawer -->
+  <section id="warpSheet" class="warp-sheet" hidden role="dialog" aria-modal="true" aria-label="Landmarks and Modes">
+    <div id="warpBackdrop" class="sheet-backdrop"></div>
+    <div class="sheet-panel">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <div>
+          <div class="sheet-kicker">KHNORNG PHSAR</div>
+          <h2 class="sheet-title">Landmarks &amp; Modes</h2>
+        </div>
+        <button id="btnSheetClose" class="sheet-close" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <div class="sheet-modes" role="group" aria-label="Game Modes">
+        <button id="btnSheetExplore" class="mode-chip" type="button">Open World</button>
+        <button id="btnSheetGate" class="mode-chip" type="button">Ridge Gate Run</button>
+        <button id="btnSheetFilm" class="mode-chip" type="button">3D Film</button>
+      </div>
+
+      <div class="warp-grid">
+        <button class="warp-card" type="button" data-warp="start">
+          <strong>Start Rock</strong>
+          <span>Launch Summit · 16m</span>
+        </button>
+        <button class="warp-card" type="button" data-warp="valley">
+          <strong>Valley Pass</strong>
+          <span>Bamboo Gorge · 26m</span>
+        </button>
+        <button class="warp-card" type="button" data-warp="summit">
+          <strong>Far Summit</strong>
+          <span>Golden Peak · 22m</span>
+        </button>
+        <button class="warp-card featured" type="button" data-warp="clouds">
+          <strong>High Clouds</strong>
+          <span>Sunset Mist · 165m</span>
+        </button>
+        <button class="warp-card" type="button" data-warp="west">
+          <strong>West Valley</strong>
+          <span>Spirit Rings · 55m</span>
+        </button>
+        <button class="warp-card" type="button" data-warp="east">
+          <strong>East Ridge</strong>
+          <span>Painted Cliffs · 52m</span>
+        </button>
+        <button class="warp-card wide" type="button" data-warp="north">
+          <strong>North Peaks</strong>
+          <span>Highland Panorama · 58m</span>
+        </button>
+      </div>
+
+      <div class="sheet-footer">
+        <a class="sheet-link" href="./index.html">Desktop Edition ↗</a>
+        <button id="btnSheetTitle" class="sheet-link-btn" type="button">Title Screen</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Clean Mobile 3D Film HUD -->
+  <div id="filmHud" hidden>
+    <header class="hud-top">
+      <button id="btnFilmBack" class="film-pill" type="button">← Title</button>
+      <div class="hud-tools">
+        <button id="btnFilmReset" class="film-pill" type="button">Reset</button>
+        <button id="btnFilmMute" class="tool-btn" type="button" aria-label="Mute"></button>
+      </div>
+    </header>
+    <div id="filmTips">Drag to orbit · Pinch to zoom</div>
+    <footer class="film-bottom">
+      <input id="filmScrub" type="range" min="0" max="30" step="0.01667" value="0" aria-label="Film timeline">
+      <div class="film-controls">
+        <button id="btnFilmToggle" class="film-pill" type="button">Pause</button>
+        <span id="filmTime">0:00 / 0:30</span>
+        <span class="spacer"></span>
+        <button id="btnFilmExplore" class="banner-primary" type="button">Fly &amp; Explore</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Settings & Pause Modal -->
+  <section id="pauseModal" class="overlay-modal" hidden role="dialog" aria-modal="true" aria-label="Flight Settings and Pause">
+    <div class="modal-card">
+      <div class="modal-kicker">HANUMAN · MOBILE COCKPIT</div>
+      <h2 class="modal-title">Flight Paused</h2>
+      <p class="modal-tip">Left thumb steers · Right sky drags 360° · Double-tap sky or SPIN to boost</p>
+
+      <div class="settings-grid">
+        <button id="btnTilt" class="setting-toggle" type="button" aria-pressed="false">
+          <span class="setting-name">Tilt / Gyro Steer</span>
+          <span class="setting-state">Off</span>
+        </button>
+        <button id="btnInvert" class="setting-toggle" type="button" aria-pressed="false">
+          <span class="setting-name">Vertical Pitch</span>
+          <span class="setting-state">Normal</span>
+        </button>
+        <button id="btnHaptics" class="setting-toggle active" type="button" aria-pressed="true">
+          <span class="setting-name">Haptic Feedback</span>
+          <span class="setting-state">On</span>
+        </button>
+        <label class="setting-select">
+          <span class="setting-name">Graphics</span>
+          <select id="pauseQualitySelect">
+            <option value="auto">Auto</option>
+            <option value="-1">Fast</option>
+            <option value="0">Balanced</option>
+            <option value="1">High</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btnResume" class="primary" type="button">Resume Flight</button>
+        <div class="modal-sub-actions">
+          <button id="btnSwitchMode" class="secondary" type="button">Ridge Gate Run</button>
+          <button id="btnPauseHome" class="ghost" type="button">Title Screen</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

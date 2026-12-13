@@ -5,8 +5,9 @@
   "scripts": {
     "test": "node tools/motion-check.js && node tools/flight-test.js",
     "build": "node tools/build-game.js",
+    "build:mobile": "node tools/build-mobile.js",
     "build:film": "node tools/build.js",
-    "build:all": "node tools/build-game.js && node tools/build.js",
+    "build:all": "node tools/build-game.js && node tools/build-mobile.js && node tools/build.js",
     "score": "python3 vanthan_music/score_vanthan.py",
     "serve": "python3 -m http.server 8080"
   },

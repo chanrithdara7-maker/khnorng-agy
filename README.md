@@ -4,11 +4,13 @@ A playable Three.js 3D aerial flight game and interactive 3D film set over Cambo
 
 ## Play the Game
 
-- **Direct / GitHub Pages:** Open [`index.html`](index.html) (or enable GitHub Pages on the `main` branch root `/` to play directly in any browser with zero setup!).
+- **Desktop / GitHub Pages:** Open [`index.html`](index.html) (or enable GitHub Pages on the `main` branch root `/` to play directly in any browser with zero setup!).
+- **Mobile / Installable PWA:** Play directly on phones & tablets at [https://chanrithdara7-maker.github.io/khnorng-agy/mobile.html](https://chanrithdara7-maker.github.io/khnorng-agy/mobile.html) (or open [`mobile.html`](mobile.html) locally).
 - **Local Server:**
   ```bash
   npm run serve
-  # then open http://localhost:8080/
+  # Desktop: http://localhost:8080/
+  # Mobile:  http://localhost:8080/mobile.html
   ```
 
 ### Game Modes (Zero End-Game Lock!)
@@ -36,6 +38,26 @@ A playable Three.js 3D aerial flight game and interactive 3D film set over Cambo
 | `R` | Restart current mode |
 | `F` | Toggle fullscreen |
 
+## Mobile Game Edition (`mobile.html` & Installable PWA)
+
+Play the dedicated mobile-first 3D flight experience directly in Safari or Chrome at **[https://chanrithdara7-maker.github.io/khnorng-agy/mobile.html](https://chanrithdara7-maker.github.io/khnorng-agy/mobile.html)** (bundled as a standalone single-file HTML alongside the desktop edition).
+
+- **Add-to-Home-Screen Fullscreen PWA:** Ships with [`manifest.webmanifest`](manifest.webmanifest), iOS/Android fullscreen web-app meta tags (`viewport-fit=cover`, safe-area inset HUD padding), and custom app icons (`icons/icon-192.png`, `icons/icon-512.png`, `icons/apple-touch-icon.png`) so you can install *Hanuman* to your Home Screen and launch fullscreen.
+- **Dynamic Portrait + Landscape 3D Rendering:** Automatically resizes the WebGL canvas, camera aspect ratio, and aspect-aware sun/lens post-processing on every orientation change (`390×844` Portrait through `844×390` Landscape and tablets) with zero vertical stretching, portrait-adapted chase framing, and mobile-tuned GPU quality presets.
+- **Dual-Thumb Cockpit Controls:**
+  - **Left-Thumb Floating Joystick:** A subtle resting golden ring in the bottom-left safe area that dynamically centers under your thumb anywhere on the left side of the screen with deadzone & smooth power-curve steering.
+  - **Radial Spin Boost & Action Cluster:** A thumb-sized circular golden **Spin Boost** button with a live SVG radial recharge ring, paired with compact **Glide / Cruise** and **360° Orbit** toggle pills.
+  - **Right-Sky 360° Drag Orbit:** Independent multi-touch tracking on the right side of the sky lets you steer with your left thumb while orbiting the camera with your right thumb (plus double-tap sky to Spin Boost, and pinch-to-zoom in 3D Film mode).
+  - **Optional Tilt / Gyro Steering & Haptics:** Enable calibrated `DeviceOrientation` tilt steering and subtle vibration feedback in the Settings / Pause sheet.
+- **Slide-Up Landmarks & Modes Drawer:** Tap the top-right Landmarks icon to open a clean bottom sheet for instant warping to all 7 Khnorng Phsar peaks (`Start Rock`, `Valley Pass`, `Far Summit`, `High Clouds`, `West Valley`, `East Ridge`, `North Peaks`) or switching between Open World, Ridge Gate Run, 3D Film, and Desktop Edition.
+
+### Building & Testing Mobile
+
+```bash
+npm run build:mobile                       # Rebuilds standalone mobile.html & dist/Hanuman-Mobile.html
+python3 tools/test-mobile.py mobile.html   # End-to-end Playwright WebGL test in Portrait (390×844) & Landscape (844×390)
+```
+
 ## Vanthan-Inspired Cambodian Fusion Score
 
 The soundtrack ([`vanthan_music/score_vanthan.py`](vanthan_music/score_vanthan.py)) was inspired by **Vanthan**'s live **ASEAN Music Showcase 2021** performance (*Boung Soung*, *Yulsop Yulsong*, *Walk With Me*) and synthesized at 48 kHz stereo using physical waveguide, modal, and formant DSP:
@@ -50,16 +72,22 @@ The soundtrack ([`vanthan_music/score_vanthan.py`](vanthan_music/score_vanthan.p
 
 ```bash
 npm ci
-npm test           # Runs motion-check.js + flight-test.js (22/22 gate & free-flight physics checks)
-npm run build      # Rebuilds standalone index.html & dist/Hanuman-Game.html
-npm run build:film # Rebuilds standalone 3D viewer dist/Hanuman.html
-npm run score      # Re-synthesizes vanthan_music/score_vanthan.wav & stems
+npm test                                   # Runs motion-check.js + flight-test.js (22/22 gate & free-flight physics checks)
+npm run build                              # Rebuilds standalone index.html & dist/Hanuman-Game.html
+npm run build:mobile                       # Rebuilds standalone mobile.html & dist/Hanuman-Mobile.html
+npm run build:film                         # Rebuilds standalone 3D viewer dist/Hanuman.html
+npm run build:all                          # Rebuilds desktop game, mobile PWA game, and 3D film bundles
+npm run score                              # Re-synthesizes vanthan_music/score_vanthan.wav & stems
+python3 tools/test-game.py index.html      # Desktop Playwright WebGL end-to-end smoke test
+python3 tools/test-mobile.py mobile.html   # Mobile Portrait & Landscape Playwright WebGL end-to-end test
 ```
 
 ## Project Layout
 
-- `game/` — Flight physics (`flight.js`), 3D Khmer sky gates (`gates.js`), chase camera (`cam.js`), Web Audio Khmer SFX (`audio.js`), game loop (`main.js`), UI (`index.html`, `game.css`)
-- `src/` — Painted Khnorng Phsar Three.js world, Hanuman mask/costume/IK dancer, silk ribbons, grass grove, wind/birds, and post-processing lens shader
+- `game/` — Desktop game loop (`main.js`), flight physics (`flight.js`), 3D Khmer sky gates (`gates.js`), chase/portrait-adaptive camera (`cam.js`), Web Audio Khmer SFX (`audio.js`), desktop UI (`index.html`, `game.css`)
+- `mobile/` — Dedicated mobile-first PWA frontend (`index.html`, `mobile.css`, `main.js`) with dynamic Portrait/Landscape resizing, dual-thumb joystick + radial Spin Boost, right-sky 360° drag orbit, optional Tilt/Gyro steering, and slide-up Landmarks drawer
+- `icons/` & `manifest.webmanifest` — Installable PWA manifest and app icons (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`)
+- `src/` — Painted Khnorng Phsar Three.js world, Hanuman mask/costume/IK dancer, silk ribbons, grass grove, wind/birds, and aspect-aware post-processing lens shader
 - `vanthan_music/` — Reproducible Vanthan-inspired Cambodian fusion soundtrack synthesizer & notes
-- `tools/` — Game bundler (`build-game.js`), film bundler (`build.js`), physics tests (`flight-test.js`, `motion-check.js`), and Playwright visual smoke test (`test-game.py`)
+- `tools/` — Game bundler (`build-game.js`), mobile bundler (`build-mobile.js`), film bundler (`build.js`), physics tests (`flight-test.js`, `motion-check.js`), and Playwright visual verification scripts (`test-game.py`, `test-mobile.py`)
 - `licenses/` — Open-source licenses (Moul Khmer OFL, Three.js MIT)

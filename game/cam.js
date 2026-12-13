@@ -20,6 +20,7 @@ export function createChaseCamera() {
   function update(cam, flight, dt, orbit = null) {
     const t = flight.t;
     const isFree = flight.free;
+    const portraitBoost = clamp((1.15 - (cam.aspect || 1.777)) / 0.7, 0, 1);
     const blend = isFree
       ? ease(1.68, 2.38, t)
       : band(1.65, 2.32, 27.35, 28.22, t);
@@ -36,7 +37,7 @@ export function createChaseCamera() {
 
     if (orbit?.enabled && isFree && t > 2.2) {
       // 360° Orbit Photo/Explore Camera around Hanuman while soaring!
-      const d = 6.2 * clamp(orbit.zoom || 1, 0.55, 2.6);
+      const d = 6.2 * clamp(orbit.zoom || 1, 0.55, 2.6) * (1 + portraitBoost * 0.25);
       const a = Math.atan2(fDir.x, -fDir.z) + (orbit.yaw || 0);
       const e = clamp(0.24 + (orbit.pitch || 0), -0.85, 1.25);
       chasePos = flight.world
@@ -45,7 +46,7 @@ export function createChaseCamera() {
       chaseLook = flight.world.clone().add(V(0, 0.35, 0));
       goalRoll = 0;
     } else {
-      const dist = 5.65 + flight.boost * 1.15 + (isFree ? 0.55 : 0);
+      const dist = 5.65 + flight.boost * 1.15 + (isFree ? 0.55 : 0) + portraitBoost * 2.1;
       const lift = 1.48 - flight.steerV * 0.34;
       const sideShift = flight.steerL * 0.65;
 
@@ -75,11 +76,13 @@ export function createChaseCamera() {
 
     const goalPos = script.camPos.clone().lerp(chasePos, blend);
     const goalLook = script.focus.clone().lerp(chaseLook, blend);
-    const goalFov = mix(
-      script.fov,
-      62 + flight.boost * 10.5 + (flight.combo - 1) * 1.4 + (isFree ? 2 : 0),
-      blend,
-    );
+    const goalFov =
+      mix(
+        script.fov,
+        62 + flight.boost * 10.5 + (flight.combo - 1) * 1.4 + (isFree ? 2 : 0),
+        blend,
+      ) +
+      portraitBoost * 14;
 
     if (!initialized) {
       curPos.copy(goalPos);

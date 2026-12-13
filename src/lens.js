@@ -45,14 +45,14 @@ const passF = `
    bg.r=mix(bg.r,texture2D(baseMap,uv+fringing).r,.36);
    bg.b=mix(bg.b,texture2D(baseMap,uv-fringing).b,.32);
    // Bright skies bleed into the edges of the ridges.
-   vec2 sunUv=(uv-light)*vec2(1.777778,1.);
+   vec2 sunUv=(uv-light)*vec2(size.x/max(1.,size.y),1.);
    float d=length(sunUv);
    vec3 cloudlight=vec3(1.,.451,.122)*exp(-3.5*d);
    float vis=step(.99993,texture2D(depthMap,clamp(light,0.,1.)).r);
    float shine=flare*(.55+.45*vis);
    vec3 sunGlow=(cloudlight*.335+vec3(.16,.079,.073)*exp(-1.7*d))*shine;
    sunGlow+=shine*vec3(.28,.16,.079)*exp(-abs(sunUv.y)*190.-abs(sunUv.x)*6.2);
-   vec2 axis=(light-.5)*vec2(1.777778,1.);
+   vec2 axis=(light-.5)*vec2(size.x/max(1.,size.y),1.);
    float ghost=length(sunUv+axis*1.38);
    sunGlow+=vec3(.09,.072,.116)*shine*(exp(-ghost*15.)+.42*exp(-abs(ghost-.089)*116.));
    vec4 fg=texture2D(heroMap,uv);
@@ -74,10 +74,10 @@ const passF = `
 export function lens(renderer, w, h, q) {
   const depthTexture = new T.DepthTexture(w, h, T.UnsignedIntType);
   const world = new T.WebGLRenderTarget(w, h, { depthTexture, samples: q >= 2 ? 4 : 0 });
-  const hero = new T.WebGLRenderTarget(w, h, { samples: 4 });
+  const hero = new T.WebGLRenderTarget(w, h, { samples: q < 0 ? 2 : 4 });
   const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const stage = new T.Scene(),
-    past = new T.PerspectiveCamera(50, 16 / 9, 0.06, 4000);
+    past = new T.PerspectiveCamera(50, w / Math.max(1, h), 0.06, 4000);
   const u = {
     baseMap: { value: world.texture },
     heroMap: { value: hero.texture },
@@ -97,13 +97,14 @@ export function lens(renderer, w, h, q) {
     depthTest: false,
     depthWrite: false,
   });
-  stage.add(new T.Mesh(new T.PlaneGeometry(2, 2), material));
+  const quadGeo = new T.PlaneGeometry(2, 2);
+  stage.add(new T.Mesh(quadGeo, material));
   renderer.setClearColor(0, 0);
   renderer.info.autoReset = false;
   const inv = new T.Matrix4();
   const prevVP = new T.Matrix4();
   let hasPrev = false;
-  return function render(t, scene, actors, camera, manual = false, game = null) {
+  function render(t, scene, actors, camera, manual = false, game = null) {
     renderer.info.reset();
     renderer.setRenderTarget(world);
     renderer.render(scene, camera);
@@ -137,5 +138,23 @@ export function lens(renderer, w, h, q) {
         band(24.14, 24.72, 24.89, 25.87, t) * 0.15;
     renderer.setRenderTarget(null);
     renderer.render(stage, cam);
+  }
+  render.resize = (nw, nh) => {
+    const rw = Math.max(1, Math.round(nw));
+    const rh = Math.max(1, Math.round(nh));
+    world.setSize(rw, rh);
+    hero.setSize(rw, rh);
+    u.size.value.set(rw, rh);
+    past.aspect = rw / rh;
+    past.updateProjectionMatrix();
+    hasPrev = false;
   };
+  render.dispose = () => {
+    world.dispose();
+    hero.dispose();
+    depthTexture.dispose();
+    material.dispose();
+    quadGeo.dispose();
+  };
+  return render;
 }
