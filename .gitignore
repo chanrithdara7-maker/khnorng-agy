@@ -1,0 +1,14 @@
+node_modules/
+dist/
+previews/
+render/
+*.orig.wav
+*.orig.mp3
+assets/score-orig.wav
+assets/score-orig.mp3
+vanthan_music/stems/
+vanthan_music/score_vanthan.wav
+assets/score.wav
+__pycache__/
+*.pyc
+.DS_Store

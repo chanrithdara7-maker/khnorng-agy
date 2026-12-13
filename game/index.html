@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#121025">
+<title>ហនុមាន · Hanuman at Khnorng Phsar — 3D Flight Game</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<main id="frame" aria-label="Hanuman at Khnorng Phsar 3D Flight Game">
+  <canvas id="view" hidden aria-label="3D flight scene over Khnorng Phsar"></canvas>
+
+  <!-- Title Screen -->
+  <section id="titleCard">
+    <div class="poster"></div>
+    <div class="type">
+      <div class="place"><span class="bar"></span>Khnorng Phsar<span class="star"></span>Cambodia<span class="bar"></span></div>
+      <h1 lang="km">ហនុមាន</h1>
+      <div class="latin">Hanuman</div>
+      <div class="tagline">3D Aerial Flight · Vanthan-Inspired Khmer Score</div>
+      <div class="choices">
+        <button id="btnPlay" class="primary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.8Q6 3 7.7 4L20 11Q21.8 12 20 13L7.7 20Q6 21 6 19.2Z" stroke="none" fill="currentColor"/></svg>
+          Play Gate Flight
+        </button>
+        <button id="btnFree" class="secondary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 2.8 7.1v9.8L12 22l9.2-5.1V7.1L12 2ZM3 7.1l9 5.2 9-5.2M12 12.3V22"/></svg>
+          Free Flight
+        </button>
+        <button id="btnFilm" class="ghost" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5 15 12l-5 2.5Z" stroke="none" fill="currentColor"/></svg>
+          3D Film
+        </button>
+      </div>
+      <div id="bestBadge" class="best-badge" hidden></div>
+      <div class="meta-bar">
+        <span class="hint">WASD / Arrows Steer · Space Spin Boost · Drag Pointer/Touch</span>
+        <label class="quality-pick" aria-label="Graphics quality">
+          <span>Quality</span>
+          <select id="qualitySelect">
+            <option value="auto" selected>Auto</option>
+            <option value="1">High</option>
+            <option value="0">Balanced</option>
+            <option value="-1">Fast</option>
+          </select>
+        </label>
+      </div>
+      <p id="status" role="status"></p>
+    </div>
+  </section>
+
+  <!-- Active Flight HUD -->
+  <div id="gameHud" hidden>
+    <header class="hud-top">
+      <div class="hud-stats">
+        <div class="stat-pill">
+          <span class="stat-label" id="statMainLabel">SCORE</span>
+          <span class="stat-value" id="hudScore">0</span>
+        </div>
+        <div class="stat-pill" id="pillGates">
+          <span class="stat-label" id="statSubLabel">GATES</span>
+          <span class="stat-value" id="hudGates">0 / 22</span>
+        </div>
+        <div class="combo-pill" id="hudCombo" hidden>×1</div>
+      </div>
+
+      <nav class="hud-actions" aria-label="Game controls">
+        <button id="btnInvert" class="hud-btn" type="button" title="Invert vertical steering (I)">Y: Normal</button>
+        <button id="btnMute" class="hud-btn icon-btn" type="button" aria-label="Mute" title="Mute / Unmute (M)"></button>
+        <button id="btnRestart" class="hud-btn icon-btn" type="button" aria-label="Restart" title="Restart (R)">
+          <svg viewBox="0 0 24 24"><path d="M4.2 10a8 8 0 1 1 .5 6M4 4v6h6"/></svg>
+        </button>
+        <button id="btnPause" class="hud-btn icon-btn" type="button" aria-label="Pause" title="Pause (P / Esc)">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+        </button>
+        <button id="btnFull" class="hud-btn icon-btn" type="button" aria-label="Fullscreen" title="Fullscreen (F)">
+          <svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/></svg>
+        </button>
+      </nav>
+    </header>
+
+    <!-- Target Gate Screen-Space Guide -->
+    <div id="gatePointer" hidden aria-hidden="true">
+      <div class="pointer-arrow"></div>
+      <span id="gateDist"></span>
+    </div>
+
+    <!-- Center Callout Banner -->
+    <div id="callout" aria-live="polite"></div>
+
+    <!-- Free Flight Edge Warning -->
+    <div id="edgeWarn" hidden>Mountain Wind Turning Back</div>
+
+    <!-- Bottom Gauge & Progress -->
+    <footer class="hud-bottom">
+      <div class="progress-wrap" id="courseWrap">
+        <span class="progress-label">Start Rock</span>
+        <div class="progress-track"><div id="courseFill"></div></div>
+        <span class="progress-label">Summit</span>
+      </div>
+      <div class="bottom-row">
+        <div class="boost-wrap">
+          <div class="boost-head">
+            <span id="boostLabel">SPIN BOOST READY</span>
+            <span class="boost-key">SPACE / SHIFT</span>
+          </div>
+          <div class="boost-track"><div id="boostFill"></div></div>
+        </div>
+        <div class="telemetry" id="telemetry">0 m/s</div>
+        <button id="btnSpinTouch" class="spin-touch" type="button">SPIN BOOST</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 3D Film Mode HUD -->
+  <div id="filmHud" hidden>
+    <nav class="hud-top">
+      <button id="btnFilmBack" class="hud-btn" type="button">← Title</button>
+      <div class="hud-actions">
+        <button id="btnFilmMute" class="hud-btn icon-btn" type="button" aria-label="Mute"></button>
+        <button id="btnFilmReset" class="hud-btn" type="button" title="Reset camera (R)">Reset View</button>
+      </div>
+    </nav>
+    <div id="filmTips">Drag to orbit · Scroll to zoom · Space to play/pause</div>
+    <div class="film-bottom">
+      <input id="filmScrub" type="range" min="0" max="30" step="0.01667" value="0" aria-label="Film timeline">
+      <div class="film-controls">
+        <button id="btnFilmToggle" class="hud-btn" type="button">Pause</button>
+        <span id="filmTime">0:00 / 0:30</span>
+        <span style="flex:1"></span>
+        <button id="btnFilmPlayGame" class="primary-sm" type="button">Play Gate Flight</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Modal -->
+  <section id="pauseModal" class="overlay-modal" hidden>
+    <div class="modal-card">
+      <div class="modal-kicker">KHNORNG PHSAR</div>
+      <h2 class="modal-title">Paused</h2>
+      <p class="modal-sub">WASD / Arrow keys or drag to steer · Space / Shift to barrel-roll spin through gates for +100 Trick Bonus.</p>
+      <div class="modal-actions">
+        <button id="btnResume" class="primary" type="button">Resume Flight</button>
+        <button id="btnPauseRestart" class="secondary" type="button">Restart</button>
+        <button id="btnPauseHome" class="ghost" type="button">Title Screen</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Finish Results Modal -->
+  <section id="resultModal" class="overlay-modal" hidden>
+    <div class="modal-card result-card">
+      <div class="modal-kicker" id="resKicker">SUMMIT REACHED</div>
+      <h2 class="modal-title" id="resTitle">Flight Complete</h2>
+      <div class="stars-row" id="resStars" aria-label="Star rating"></div>
+      <div class="final-score-wrap">
+        <span class="final-score" id="resScore">0</span>
+        <span class="new-best" id="resNewBest" hidden>NEW BEST!</span>
+      </div>
+      <div class="res-grid">
+        <div class="res-cell"><span>Gates</span><strong id="resGates">0 / 22</strong></div>
+        <div class="res-cell"><span>Perfect</span><strong id="resPerfect">0</strong></div>
+        <div class="res-cell"><span>Spin Tricks</span><strong id="resTricks">0</strong></div>
+        <div class="res-cell"><span>Best Chain</span><strong id="resChain">0</strong></div>
+      </div>
+      <div class="modal-actions">
+        <button id="btnAgain" class="primary" type="button">Fly Again</button>
+        <button id="btnResFree" class="secondary" type="button">Free Flight</button>
+        <button id="btnResHome" class="ghost" type="button">Title</button>
+      </div>
+    </div>
+  </section>
+</main>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

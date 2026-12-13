@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#121025" />
+    <title>ហនុមាន · Hanuman at Khnorng Phsar</title>
+    <style>
+      /*STYLE*/
+    </style>
+  </head>
+  <body>
+    <main id="frame" aria-label="Hanuman at Khnorng Phsar">
+      <canvas id="view" hidden aria-label="Interactive view of Hanuman above a mountain ridge"></canvas>
+      <video id="film" hidden playsinline preload="metadata" disablepictureinpicture></video>
+      <section id="titleCard">
+        <div class="poster"></div>
+        <div class="type">
+          <div class="place">
+            <span class="bar"></span>Khnorng Phsar<span class="star"></span>Cambodia<span
+              class="bar"
+            ></span>
+          </div>
+          <h1 lang="km">ហនុមាន</h1>
+          <div class="latin">Hanuman</div>
+          <div class="choices">
+            <button id="playFilm" class="primary" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M6 4.8Q6 3 7.7 4L20 11Q21.8 12 20 13L7.7 20Q6 21 6 19.2Z"
+                  stroke="none"
+                  fill="currentColor"
+                /></svg
+              >Watch film
+            </button>
+            <button id="explore" type="button">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M12 2 2.8 7.1v9.8L12 22l9.2-5.1V7.1L12 2ZM3 7.1l9 5.2 9-5.2M12 12.3V22" /></svg
+              >Explore in 3D
+            </button>
+          </div>
+          <p id="status" role="status"></p>
+        </div>
+      </section>
+      <div id="active" hidden>
+        <nav class="toolbar top" aria-label="Navigation">
+          <button id="back" title="Back to title" aria-label="Back to title">
+            <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg><span>Hanuman</span>
+          </button>
+          <button id="mode"></button>
+        </nav>
+        <div id="notice" role="status"></div>
+        <div id="tips" hidden>Drag to orbit <i>·</i> Scroll or pinch to zoom</div>
+        <div class="bottom">
+          <input
+            aria-label="Playback position"
+            id="scrub"
+            type="range"
+            min="0"
+            max="30"
+            step="0.01666666667"
+            value="0"
+          />
+          <nav class="toolbar" aria-label="Playback">
+            <button id="toggle" aria-label="Play" title="Play or pause (Space)"></button>
+            <span id="timestamp">0:00 <i>/</i> 0:30</span>
+            <span class="spacer"></span>
+            <button id="sound" aria-label="Mute" title="Sound (M)"></button>
+            <button id="recenter" title="Reset camera (R)" aria-label="Reset camera">
+              <svg viewBox="0 0 24 24">
+                <path d="M4.2 10a8 8 0 1 1 .5 6M4 4v6h6" />
+                <circle cx="12" cy="12" r="2.1" />
+              </svg>
+            </button>
+            <button id="save" title="Save frame (S)" aria-label="Save frame">
+              <svg viewBox="0 0 24 24">
+                <path d="M3 7h4l2-3h6l2 3h4v13H3Z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+            </button>
+            <button id="screen" title="Fullscreen (F)" aria-label="Fullscreen">
+              <svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5" /></svg>
+            </button>
+          </nav>
+        </div>
+      </div>
+    </main>
+    <script>
+      /*SCRIPT*/
+    </script>
+  </body>
+</html>

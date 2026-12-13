@@ -1,0 +1,27 @@
+{
+  "name": "khnorng-agy",
+  "version": "1.0.0",
+  "description": "Hanuman at Khnorng Phsar — Playable 3D Aerial Flight Game & 3D Short Film with Vanthan-inspired Cambodian fusion soundtrack.",
+  "scripts": {
+    "test": "node tools/motion-check.js && node tools/flight-test.js",
+    "build": "node tools/build-game.js",
+    "build:film": "node tools/build.js",
+    "build:all": "node tools/build-game.js && node tools/build.js",
+    "score": "python3 vanthan_music/score_vanthan.py",
+    "serve": "python3 -m http.server 8080"
+  },
+  "keywords": [
+    "threejs",
+    "webgl",
+    "cambodia",
+    "khnorng-phsar",
+    "hanuman",
+    "3d-game"
+  ],
+  "type": "module",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  },
+  "license": "UNLICENSED"
+}
