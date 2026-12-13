@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#121025">
-<title>ហនុមាន · Hanuman at Khnorng Phsar — 3D Flight Game</title>
+<title>ហនុមាន · Hanuman at Khnorng Phsar — Open-World 3D Flight</title>
 <style>/*STYLE*/</style>
 </head>
 <body>
-<main id="frame" aria-label="Hanuman at Khnorng Phsar 3D Flight Game">
-  <canvas id="view" hidden aria-label="3D flight scene over Khnorng Phsar"></canvas>
+<main id="frame" aria-label="Hanuman at Khnorng Phsar Open-World 3D Flight">
+  <canvas id="view" hidden aria-label="3D open-world flight scene over Khnorng Phsar"></canvas>
 
   <!-- Title Screen -->
   <section id="titleCard">
@@ -18,15 +18,15 @@
       <div class="place"><span class="bar"></span>Khnorng Phsar<span class="star"></span>Cambodia<span class="bar"></span></div>
       <h1 lang="km">ហនុមាន</h1>
       <div class="latin">Hanuman</div>
-      <div class="tagline">3D Aerial Flight · Vanthan-Inspired Khmer Score</div>
+      <div class="tagline">Open-World 3D Aerial Exploration · Vanthan-Inspired Khmer Score</div>
       <div class="choices">
-        <button id="btnPlay" class="primary" type="button">
+        <button id="btnExplore" class="primary" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.8Q6 3 7.7 4L20 11Q21.8 12 20 13L7.7 20Q6 21 6 19.2Z" stroke="none" fill="currentColor"/></svg>
-          Play Gate Flight
+          Play &amp; Explore
         </button>
-        <button id="btnFree" class="secondary" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 2.8 7.1v9.8L12 22l9.2-5.1V7.1L12 2ZM3 7.1l9 5.2 9-5.2M12 12.3V22"/></svg>
-          Free Flight
+        <button id="btnGateRun" class="secondary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>
+          Ridge Gate Run
         </button>
         <button id="btnFilm" class="ghost" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5 15 12l-5 2.5Z" stroke="none" fill="currentColor"/></svg>
@@ -35,7 +35,7 @@
       </div>
       <div id="bestBadge" class="best-badge" hidden></div>
       <div class="meta-bar">
-        <span class="hint">WASD / Arrows Steer · Space Spin Boost · Drag Pointer/Touch</span>
+        <span class="hint">Mouse Move or WASD Steer · Click / Space Spin · Right-Drag Orbit · C Slow Glide</span>
         <label class="quality-pick" aria-label="Graphics quality">
           <span>Quality</span>
           <select id="qualitySelect">
@@ -50,28 +50,54 @@
     </div>
   </section>
 
-  <!-- Active Flight HUD -->
+  <!-- Active Endless Flight HUD -->
   <div id="gameHud" hidden>
+    <!-- Smooth Mouse-Aim Reticle & Touch Virtual Stick -->
+    <div id="aimGuide" hidden aria-hidden="true">
+      <div class="aim-center"></div>
+      <svg class="aim-line" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <line id="aimSvgLine" x1="50" y1="50" x2="50" y2="50"/>
+      </svg>
+      <div id="aimDot" class="aim-dot"></div>
+    </div>
+    <div id="touchStick" hidden aria-hidden="true">
+      <div id="touchKnob" class="touch-knob"></div>
+    </div>
+
     <header class="hud-top">
       <div class="hud-stats">
         <div class="stat-pill">
-          <span class="stat-label" id="statMainLabel">SCORE</span>
-          <span class="stat-value" id="hudScore">0</span>
+          <span class="stat-label" id="statMainLabel">RINGS</span>
+          <span class="stat-value" id="hudScore">0 / 40</span>
         </div>
         <div class="stat-pill" id="pillGates">
-          <span class="stat-label" id="statSubLabel">GATES</span>
-          <span class="stat-value" id="hudGates">0 / 22</span>
+          <span class="stat-label" id="statSubLabel">ALTITUDE</span>
+          <span class="stat-value" id="hudGates">0m</span>
+        </div>
+        <div class="stat-pill zone-pill">
+          <span class="stat-label" id="hudCompass">N · EXPLORE</span>
+          <span class="stat-value zone-val" id="hudZone">Start Rock</span>
         </div>
         <div class="combo-pill" id="hudCombo" hidden>×1</div>
       </div>
 
-      <nav class="hud-actions" aria-label="Game controls">
+      <nav class="hud-actions" aria-label="Exploration controls">
+        <select id="warpSelect" class="hud-select" aria-label="Warp to landmark" title="Warp anywhere in Khnorng Phsar">
+          <option value="">Warp to…</option>
+          <option value="start">Start Rock</option>
+          <option value="valley">Valley Pass</option>
+          <option value="summit">Far Summit</option>
+          <option value="clouds">High Clouds</option>
+          <option value="west">West Valley</option>
+          <option value="east">East Ridge</option>
+          <option value="north">North Peaks</option>
+        </select>
+        <button id="btnMouse" class="hud-btn active" type="button" title="Toggle Mouse Hover Steering (G)">Mouse: On</button>
+        <button id="btnSlow" class="hud-btn" type="button" title="Toggle Slow Glide (C)">Cruise</button>
+        <button id="btnCam" class="hud-btn" type="button" title="Toggle Chase / 360° Orbit Camera (V)">Chase</button>
         <button id="btnInvert" class="hud-btn" type="button" title="Invert vertical steering (I)">Y: Normal</button>
         <button id="btnMute" class="hud-btn icon-btn" type="button" aria-label="Mute" title="Mute / Unmute (M)"></button>
-        <button id="btnRestart" class="hud-btn icon-btn" type="button" aria-label="Restart" title="Restart (R)">
-          <svg viewBox="0 0 24 24"><path d="M4.2 10a8 8 0 1 1 .5 6M4 4v6h6"/></svg>
-        </button>
-        <button id="btnPause" class="hud-btn icon-btn" type="button" aria-label="Pause" title="Pause (P / Esc)">
+        <button id="btnPause" class="hud-btn icon-btn" type="button" aria-label="Pause" title="Menu / Pause (P / Esc)">
           <svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
         </button>
         <button id="btnFull" class="hud-btn icon-btn" type="button" aria-label="Fullscreen" title="Fullscreen (F)">
@@ -80,7 +106,20 @@
       </nav>
     </header>
 
-    <!-- Target Gate Screen-Space Guide -->
+    <!-- Non-blocking Summit Triumph Toast (keeps player soaring into Open World!) -->
+    <div id="courseBanner" class="course-banner" hidden role="status">
+      <div class="banner-text">
+        <span id="bannerStars" class="banner-stars"></span>
+        <strong id="bannerTitle">Summit Reached!</strong>
+        <span id="bannerStats"></span>
+      </div>
+      <div class="banner-btns">
+        <button id="btnBannerReplay" class="primary-sm" type="button">Replay Gate Run</button>
+        <button id="btnBannerClose" class="hud-btn" type="button" aria-label="Keep Exploring">Keep Exploring ✕</button>
+      </div>
+    </div>
+
+    <!-- Target / Nearest Ring Screen-Space Guide -->
     <div id="gatePointer" hidden aria-hidden="true">
       <div class="pointer-arrow"></div>
       <span id="gateDist"></span>
@@ -89,25 +128,25 @@
     <!-- Center Callout Banner -->
     <div id="callout" aria-live="polite"></div>
 
-    <!-- Free Flight Edge Warning -->
-    <div id="edgeWarn" hidden>Mountain Wind Turning Back</div>
+    <!-- Outer Horizon Wind Notice -->
+    <div id="edgeWarn" hidden>Mountain Wind Turning Back Toward Khnorng Phsar</div>
 
-    <!-- Bottom Gauge & Progress -->
+    <!-- Bottom Gauge & Telemetry -->
     <footer class="hud-bottom">
-      <div class="progress-wrap" id="courseWrap">
+      <div class="progress-wrap" id="courseWrap" hidden>
         <span class="progress-label">Start Rock</span>
         <div class="progress-track"><div id="courseFill"></div></div>
-        <span class="progress-label">Summit</span>
+        <span class="progress-label">Summit → Open World</span>
       </div>
       <div class="bottom-row">
         <div class="boost-wrap">
           <div class="boost-head">
             <span id="boostLabel">SPIN BOOST READY</span>
-            <span class="boost-key">SPACE / SHIFT</span>
+            <span class="boost-key">CLICK / SPACE · R-DRAG ORBIT</span>
           </div>
           <div class="boost-track"><div id="boostFill"></div></div>
         </div>
-        <div class="telemetry" id="telemetry">0 m/s</div>
+        <div class="telemetry" id="telemetry">0 m/s · 0.00 km</div>
         <button id="btnSpinTouch" class="spin-touch" type="button">SPIN BOOST</button>
       </div>
     </footer>
@@ -129,45 +168,24 @@
         <button id="btnFilmToggle" class="hud-btn" type="button">Pause</button>
         <span id="filmTime">0:00 / 0:30</span>
         <span style="flex:1"></span>
-        <button id="btnFilmPlayGame" class="primary-sm" type="button">Play Gate Flight</button>
+        <button id="btnFilmExplore" class="primary-sm" type="button">Fly &amp; Explore</button>
       </div>
     </div>
   </div>
 
-  <!-- Pause Modal -->
+  <!-- Pause / Menu Modal -->
   <section id="pauseModal" class="overlay-modal" hidden>
     <div class="modal-card">
-      <div class="modal-kicker">KHNORNG PHSAR</div>
-      <h2 class="modal-title">Paused</h2>
-      <p class="modal-sub">WASD / Arrow keys or drag to steer · Space / Shift to barrel-roll spin through gates for +100 Trick Bonus.</p>
+      <div class="modal-kicker">KHNORNG PHSAR · OPEN WORLD</div>
+      <h2 class="modal-title">Flight Paused</h2>
+      <p class="modal-sub">
+        Explore the entire 3.3 km painted mountain range freely — no timer, no game over.<br>
+        <strong>Mouse Hover</strong> or <strong>WASD / Arrows</strong> steer · <strong>Left-Click / Space</strong> spin boost · <strong>Right-Drag</strong> or <strong>V</strong> 360° orbit · <strong>Scroll / C</strong> slow glide · <strong>G</strong> mouse toggle · <strong>Warp</strong> jumps to any peak.
+      </p>
       <div class="modal-actions">
-        <button id="btnResume" class="primary" type="button">Resume Flight</button>
-        <button id="btnPauseRestart" class="secondary" type="button">Restart</button>
+        <button id="btnResume" class="primary" type="button">Resume Exploring</button>
+        <button id="btnSwitchMode" class="secondary" type="button">Start Ridge Gate Run</button>
         <button id="btnPauseHome" class="ghost" type="button">Title Screen</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- Finish Results Modal -->
-  <section id="resultModal" class="overlay-modal" hidden>
-    <div class="modal-card result-card">
-      <div class="modal-kicker" id="resKicker">SUMMIT REACHED</div>
-      <h2 class="modal-title" id="resTitle">Flight Complete</h2>
-      <div class="stars-row" id="resStars" aria-label="Star rating"></div>
-      <div class="final-score-wrap">
-        <span class="final-score" id="resScore">0</span>
-        <span class="new-best" id="resNewBest" hidden>NEW BEST!</span>
-      </div>
-      <div class="res-grid">
-        <div class="res-cell"><span>Gates</span><strong id="resGates">0 / 22</strong></div>
-        <div class="res-cell"><span>Perfect</span><strong id="resPerfect">0</strong></div>
-        <div class="res-cell"><span>Spin Tricks</span><strong id="resTricks">0</strong></div>
-        <div class="res-cell"><span>Best Chain</span><strong id="resChain">0</strong></div>
-      </div>
-      <div class="modal-actions">
-        <button id="btnAgain" class="primary" type="button">Fly Again</button>
-        <button id="btnResFree" class="secondary" type="button">Free Flight</button>
-        <button id="btnResHome" class="ghost" type="button">Title</button>
       </div>
     </div>
   </section>

@@ -11,22 +11,29 @@ A playable Three.js 3D aerial flight game and interactive 3D film set over Cambo
   # then open http://localhost:8080/
   ```
 
-### Game Modes
-1. **Play Gate Flight:** Soar through **22 Golden Khmer Sky Gates** from the start rock to the far summit. Chain gates for up to a **×5 combo multiplier**, fly through the center for **Perfect (+75)** bonuses, and trigger a **Barrel-Roll Spin Boost (`Space` / `Shift`)** through rings for **+100 Spin Trick** bonuses and a 3-Star rating (12 / 17 / 22 gates). Personal bests are saved automatically.
-2. **Free Flight:** Explore the full **3 km painted Khnorng Phsar** mountain world at your own pace, chasing 18 glowing **Mountain Spirit Rings** with a looping Vanthan soundtrack.
-3. **3D Film Mode:** Watch the original 30-second choreographed flight in real-time WebGL with interactive orbit/zoom controls and the Vanthan score.
+### Game Modes (Zero End-Game Lock!)
+1. **Play & Explore (Primary Open World):** Launch off the summit rock straight into **endless 360° open-world flight** across the entire 3.3 km painted Khnorng Phsar environment. Discover **40 Golden Angkor Sky Rings** (22 ridge trail gates + 18 outer mountain spirit rings), steer effortlessly with **Hover Mouse Aim** (simply move your mouse across the sky with a subtle center deadzone reticle — or use `WASD` / Arrow Keys / floating touch thumbstick), shift into **Slow Glide (`C` / `Q` / Scroll Down)** to float gently over mossy rocks and grass, hold **Right-Click + Drag** (or toggle pinned **360° Orbit Camera (`V`)**) to admire the sunset mountains from any angle, and use the **Warp** menu to jump to any peak (`Start Rock`, `Valley Pass`, `Far Summit`, `High Clouds`, `West Valley`, `East Ridge`, `North Peaks`).
+2. **Ridge Gate Run:** Guided 22-gate run along the summit trail with up to a **×5 combo**, Perfect Center (`+75`) & Barrel-Roll Spin Trick (`+100`) bonuses. Reaching the Far Summit celebrates your score with a non-blocking banner and **seamlessly keeps you flying into Open World Exploration**!
+3. **3D Film Mode:** Watch the original 30-second choreographed flight in real-time WebGL with interactive drag-to-orbit & scroll-to-zoom controls and the Vanthan score.
 
 ### Controls
 
 | Control | Action |
 | --- | --- |
-| `WASD` or Arrow Keys | Steer left / right / climb / dive |
-| Drag Pointer or Touch | Smooth directional steering |
-| `Space` / `Shift` / `E` / Right-Click / Double-Tap | Barrel-Roll Spin Boost |
+| Move Mouse (Hover Aim) | Steer smoothly across the sky with a visual center deadzone reticle (no hold needed; toggle anytime with `G` or the `Mouse: On` HUD button) |
+| `WASD` or Arrow Keys | Steer left / right / climb / dive in 360° (takes clean priority over hover mouse steering whenever pressed) |
+| Left-Click / `Space` / `Shift` / `E` / Double-Tap | Barrel-Roll Spin Boost (or left-drag to orbit when pinned 360° Orbit Camera is active) |
+| Right-Click + Drag | Temporary 360° Orbit Look-Around in Open World (release to return smoothly to Chase; short right-click or Gate Run right-click triggers Spin Boost) |
+| `V` | Toggle pinned Chase Camera / 360° Orbit Look-Around |
+| Scroll Wheel | Zoom in Orbit / 3D Film mode, or shift between Cruise (scroll up) and Slow Glide (scroll down) in Explore mode |
+| `C` or `Q` | Toggle Slow Glide / Cruise speed |
+| `G` | Toggle Hover Mouse Aim (`Mouse: On` / `Mouse: Off`) |
+| Touch Screens | Drag anywhere for a floating visual thumbstick + `SPIN BOOST` button (or double-tap to spin) |
+| `Warp` dropdown | Instant jump to any Khnorng Phsar landmark |
 | `I` | Toggle Normal / Inverted vertical steering |
-| `M` | Mute / unmute music & Khmer SFX |
-| `P` or `Escape` | Pause / resume |
-| `R` | Instant restart |
+| `M` | Mute / unmute Vanthan soundtrack & Khmer SFX |
+| `P` or `Escape` | Pause / menu |
+| `R` | Restart current mode |
 | `F` | Toggle fullscreen |
 
 ## Vanthan-Inspired Cambodian Fusion Score

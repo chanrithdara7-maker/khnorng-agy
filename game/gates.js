@@ -263,48 +263,80 @@ export function createGateField(stage, u, gates) {
   return { container, setVisible, sync, dispose };
 }
 
-/* Scenic Mountain Spirit Rings scattered across Khnorng Phsar for Free Flight! */
-export function createFreeRings(stage, u) {
+/* Open-World Sky Rings: combines all 22 iconic Ridge Trail Golden Gates PLUS
+   18 Scenic Mountain Spirit Rings across outer peaks, valleys, and cloud layers
+   so players exploring the entire Khnorng Phsar world have 40 rings to discover! */
+export function createFreeRings(stage, u, ridgeGates = []) {
   const shaders = createGateShaders(u);
   const group = new T.Group();
   stage.add(group);
 
-  // Curated scenic ridge/valley locations across the 3 km painted world
-  const spots = [
-    [0, 120, 26], [-85, 220, 32], [95, 270, 28], [-150, 410, 40], [160, 440, 34],
-    [0, 560, 28], [-220, 620, 45], [210, 660, 36], [-60, 780, 26], [130, 860, 38],
-    [-280, 320, 48], [290, 310, 42], [-340, 520, 52], [320, 540, 48], [-180, 880, 42],
-    [220, 140, 38], [-210, 90, 36], [40, 360, 22],
+  // Outer peaks, deep valleys, misty forests & high sunset cloud rings across 3.3 km
+  const outerSpots = [
+    [-95, 110, 28], [105, 150, 32], [-160, 260, 38], [175, 290, 36],
+    [-240, 420, 46], [230, 440, 40], [-320, 580, 52], [290, 610, 44],
+    [-190, 770, 38], [180, 820, 42], [-80, 960, 34], [110, 1020, 40],
+    [-420, 220, 54], [430, 260, 50], [-460, 520, 58], [450, 560, 54],
+    [-250, -140, 42], [240, -120, 44],
   ];
 
-  const rings = spots.map(([dx, s, alt], idx) => {
+  const rings = [];
+
+  // 1) All 22 ridge gates placed right along Khnorng Phsar's winding summit trail
+  ridgeGates.forEach((g, idx) => {
+    const obj = buildRingObject(g.radius + 0.65, shaders);
+    obj.root.position.copy(g.center);
+    const q = new T.Quaternion().setFromUnitVectors(V(0, 0, 1), g.dir.clone().normalize());
+    obj.root.quaternion.copy(q);
+    obj.mat.uniforms.tone.value.setHex(0xffe184);
+    obj.mat.uniforms.glow.value = 0.85;
+    obj.pMat.uniforms.alpha.value = 0.22;
+    group.add(obj.root);
+    rings.push({
+      ...obj,
+      center: g.center.clone(),
+      radius: g.radius + 1.3,
+      discovered: false,
+      activeCooldown: -Infinity,
+      idx,
+      zone: 'Ridge Trail',
+    });
+  });
+
+  // 2) 18 outer mountain spirit rings across surrounding peaks & valleys
+  outerSpots.forEach(([dx, s, alt], k) => {
     const x = route(s) + dx;
     const y = height(x, s) + alt;
-    const obj = buildRingObject(4.4, shaders);
+    const obj = buildRingObject(4.5, shaders);
     obj.root.position.set(x, y, -s);
-    obj.root.rotation.y = (idx * 0.73) % PI;
-    obj.mat.uniforms.tone.value.setHex(0xffdf78);
-    obj.mat.uniforms.glow.value = 0.85;
-    obj.pMat.uniforms.alpha.value = 0.24;
+    obj.root.rotation.y = (k * 0.73) % PI;
+    obj.mat.uniforms.tone.value.setHex(0xffd269);
+    obj.mat.uniforms.glow.value = 0.92;
+    obj.pMat.uniforms.alpha.value = 0.25;
     group.add(obj.root);
-    return {
+    rings.push({
       ...obj,
       center: V(x, y, -s),
-      radius: 4.9,
-      collected: false,
-      hitAt: -Infinity,
-    };
+      radius: 5.2,
+      discovered: false,
+      activeCooldown: -Infinity,
+      idx: ridgeGates.length + k,
+      zone: alt >= 50 ? 'High Clouds' : s < 0 ? 'North Peaks' : dx < 0 ? 'West Valley' : 'East Ridge',
+    });
   });
+
+  let discoveredCount = 0;
 
   function setVisible(vis) {
     group.visible = vis;
   }
 
   function reset() {
+    discoveredCount = 0;
     for (const r of rings) {
-      r.collected = false;
-      r.hitAt = -Infinity;
-      r.mat.uniforms.tone.value.setHex(0xffdf78);
+      r.discovered = false;
+      r.activeCooldown = -Infinity;
+      r.mat.uniforms.tone.value.setHex(0xffe184);
       r.mat.uniforms.glow.value = 0.85;
       r.mat.uniforms.fade.value = 1;
       r.pMat.uniforms.alpha.value = 0.24;
@@ -312,36 +344,74 @@ export function createFreeRings(stage, u) {
     }
   }
 
+  function nearestRing(posVec) {
+    let best = null;
+    let bestD = Infinity;
+    for (const r of rings) {
+      const ready = !r.discovered;
+      const d = posVec.distanceTo(r.center);
+      // Prefer undiscovered rings; if all 40 discovered, point to closest ring
+      const weight = ready ? d : d + 5000;
+      if (weight < bestD) {
+        bestD = weight;
+        best = r;
+      }
+    }
+    return best;
+  }
+
   function update(flight, elapsed, onCollect) {
     for (let i = 0; i < rings.length; i++) {
       const r = rings[i];
-      r.crown.rotation.z = elapsed * 0.75 + i;
-      if (!r.collected && flight.world.distanceTo(r.center) < r.radius) {
-        r.collected = true;
-        r.hitAt = elapsed;
+      const dist = flight.world.distanceTo(r.center);
+      r.root.visible = dist < 1100;
+      if (!r.root.visible) continue;
+
+      r.crown.rotation.z = elapsed * 0.72 + i * 0.5;
+      const readyToPass = elapsed - r.activeCooldown > 22;
+
+      if (readyToPass && dist < r.radius) {
+        const firstTime = !r.discovered;
+        if (firstTime) {
+          r.discovered = true;
+          discoveredCount++;
+        }
+        r.activeCooldown = elapsed;
         r.mat.uniforms.tone.value.setHex(0x63f2be);
         r.pMat.uniforms.alpha.value = 0;
-        if (onCollect) onCollect(i);
+        if (onCollect) onCollect({ ring: r, firstTime, discoveredCount, total: rings.length });
       }
-      if (r.collected) {
-        const age = elapsed - r.hitAt;
-        if (age < 0.85) {
-          const w = ease(0, 0.85, age);
-          r.burst.visible = true;
-          r.burst.scale.setScalar(1 + w * 1.6);
-          r.burstMat.opacity = (1 - w) * 0.9;
-        } else {
-          r.burst.visible = false;
-        }
-        // Respawn ring after 16s so Free Flight stays lively forever
-        if (age > 16) {
-          r.collected = false;
-          r.mat.uniforms.tone.value.setHex(0xffdf78);
-          r.pMat.uniforms.alpha.value = 0.24;
-        }
+
+      const age = elapsed - r.activeCooldown;
+      if (age >= 0 && age < 0.85) {
+        const w = ease(0, 0.85, age);
+        r.burst.visible = true;
+        r.burst.scale.setScalar(1 + w * 1.65);
+        r.burstMat.opacity = (1 - w) * 0.92;
+      } else {
+        r.burst.visible = false;
+      }
+
+      if (age >= 22) {
+        // Re-glow softly in emerald-gold if already discovered, bright gold if new!
+        r.mat.uniforms.tone.value.setHex(r.discovered ? 0x99f6d4 : 0xffe184);
+        r.pMat.uniforms.alpha.value = r.discovered ? 0.14 : 0.25;
       }
     }
   }
 
-  return { group, rings, setVisible, reset, update };
+  return {
+    group,
+    rings,
+    get total() {
+      return rings.length;
+    },
+    get discoveredCount() {
+      return discoveredCount;
+    },
+    setVisible,
+    reset,
+    nearestRing,
+    update,
+  };
 }

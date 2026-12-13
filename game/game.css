@@ -342,12 +342,15 @@ h1 {
 .hud-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
   pointer-events: auto;
 }
-.hud-btn {
-  height: 36px;
-  padding: 0 12px;
+.hud-btn,
+.hud-select {
+  height: 34px;
+  padding: 0 11px;
   border-radius: 999px;
   background: var(--glass);
   border: 1px solid var(--border);
@@ -355,14 +358,129 @@ h1 {
   font-size: 12px;
   font-weight: 600;
   backdrop-filter: blur(6px);
+  cursor: pointer;
 }
-.hud-btn:hover {
+.hud-select option {
+  background: #16102e;
+  color: #fff9eb;
+}
+.hud-btn:hover,
+.hud-select:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.hud-btn.active {
+  background: rgba(255, 223, 146, 0.22);
   border-color: var(--gold);
   color: var(--gold);
 }
 .icon-btn {
-  width: 36px;
+  width: 34px;
   padding: 0;
+}
+.zone-pill {
+  min-width: 112px;
+}
+.zone-val {
+  font-size: clamp(13px, 1.25cqw, 18px);
+}
+.course-banner {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(28, 18, 58, 0.92), rgba(14, 10, 34, 0.94));
+  border: 1px solid rgba(255, 223, 146, 0.55);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  max-width: min(92%, 680px);
+  z-index: 5;
+}
+.banner-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.banner-stars {
+  color: var(--gold);
+  letter-spacing: 2px;
+  font-size: 16px;
+}
+.banner-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Smooth Mouse-Aim Reticle & Touch Virtual Joystick */
+#aimGuide {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.aim-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1.5px dashed rgba(255, 223, 146, 0.36);
+}
+.aim-line {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.aim-line line {
+  stroke: rgba(255, 223, 146, 0.42);
+  stroke-width: 0.22;
+  stroke-dasharray: 0.9 0.7;
+}
+.aim-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid var(--gold);
+  background: rgba(255, 223, 146, 0.16);
+  box-shadow: 0 0 12px rgba(255, 210, 90, 0.55);
+}
+#touchStick {
+  position: absolute;
+  width: 112px;
+  height: 112px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid rgba(255, 223, 146, 0.45);
+  background: rgba(16, 11, 36, 0.36);
+  pointer-events: none;
+}
+.touch-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 42px;
+  height: 42px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(255, 223, 146, 0.78);
+  box-shadow: 0 0 14px rgba(255, 210, 90, 0.55);
 }
 
 /* Screen-space gate guide */
@@ -474,21 +592,26 @@ h1 {
   gap: 12px;
 }
 .boost-wrap {
-  width: min(260px, 46%);
+  width: min(340px, 50%);
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 .boost-head {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
+  gap: 12px;
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
   color: var(--gold);
+  white-space: nowrap;
 }
 .boost-key {
   opacity: 0.72;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .boost-track {
   height: 7px;
@@ -572,6 +695,7 @@ h1 {
   background: rgba(10, 7, 26, 0.72);
   backdrop-filter: blur(8px);
   padding: 20px;
+  z-index: 20;
 }
 .modal-card {
   width: min(460px, 100%);

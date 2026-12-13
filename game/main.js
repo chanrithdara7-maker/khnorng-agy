@@ -1,8 +1,10 @@
-/* Hanuman at Khnorng Phsar — Complete 3D Aerial Flight Game
-   Modes:
-     1) Gate Flight  — 22 Golden Khmer Sky Gates, Combo ×5, Barrel-Roll Spin Tricks, 3-Star Rating
-     2) Free Flight  — Open 3 km painted Khnorng Phsar mountain range + 18 Mountain Spirit Rings
-     3) 3D Film Mode — Original 30-second choreographed flight with orbit camera & Vanthan score */
+/* Hanuman at Khnorng Phsar — Endless Open-World 3D Aerial Exploration
+   No forced end-game! Explore the entire 3.3 km painted Cambodian mountain world:
+     1) Play & Explore (Primary): Seamless 360° free flight with all 40 Golden Sky Rings,
+        landmark warp, slow hover-glide, 360° orbit camera, and looping Vanthan score.
+     2) Ridge Gate Run: Guided 22-gate run along the summit trail that celebrates your
+        summit score with a non-blocking banner and transitions straight into Open World!
+     3) 3D Film Mode: Original 30-second choreographed flight with full orbit camera. */
 import * as T from 'three';
 import { worldMaterials, world } from '../src/world.js';
 import { shadeField, grove } from '../src/grove.js';
@@ -10,18 +12,46 @@ import { dancer } from '../src/dancer.js';
 import { wind } from '../src/wind.js';
 import { lens } from '../src/lens.js';
 import { shadow } from '../src/contact.js';
-import { V, pos, height, clamp } from '../src/path.js';
+import { V, pos, height, route, clamp } from '../src/path.js';
 import { setCamera } from '../src/camera.js';
-import { Flight, GOAL, TOTAL, LIMITX, LIMITY, stars } from './flight.js';
+import { Flight, GOAL, TOTAL, makeGates, stars } from './flight.js';
 import { createGateField, createFreeRings } from './gates.js';
 import { createChaseCamera } from './cam.js';
 import { SoundEngine } from './audio.js';
 
-const STORAGE_KEY = 'khnorng_agy_best_v1';
+const STORAGE_KEY = 'khnorng_agy_best_v2';
 const el = (id) => document.getElementById(id);
 const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON_AUDIO = svg('<path d="M4 9h4l5-5v16l-5-5H4ZM16 8q4 4 0 8M19 5q7 7 0 14"/>');
 const ICON_MUTE = svg('<path d="M3 9h4l5-5v16l-5-5H3ZM16 9l6 6M16 15l6-6"/>');
+
+const LANDMARKS = {
+  start: { label: 'Start Rock', dx: 0, s: 12, alt: 16, az: 0 },
+  valley: { label: 'Valley Pass', dx: 0, s: 330, alt: 26, az: 0 },
+  summit: { label: 'Far Summit', dx: 0, s: 825, alt: 22, az: Math.PI },
+  clouds: { label: 'High Clouds', dx: -40, s: 440, alt: 165, az: 0.2 },
+  west: { label: 'West Valley', dx: -320, s: 480, alt: 55, az: 0.85 },
+  east: { label: 'East Ridge', dx: 330, s: 460, alt: 52, az: -0.85 },
+  north: { label: 'North Peaks', dx: 0, s: -240, alt: 58, az: 0 },
+};
+
+function compassLabel(az) {
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const norm = ((az % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  return dirs[Math.round((norm / (Math.PI * 2)) * 8) % 8];
+}
+
+function zoneName(p) {
+  const s = -p.z;
+  const dx = p.x - route(s);
+  const alt = p.y - height(p.x, s);
+  if (alt > 120) return 'High Clouds';
+  if (s < -40) return 'North Peaks';
+  if (s > 760 && Math.abs(dx) < 110) return 'Far Summit';
+  if (s < 90 && Math.abs(dx) < 90) return 'Start Rock';
+  if (Math.abs(dx) < 85) return s > 250 && s < 470 ? 'Valley Pass' : 'Summit Trail';
+  return dx < 0 ? 'West Valley' : 'East Ridge';
+}
 
 function loadBest() {
   try {
@@ -50,25 +80,47 @@ const chaseCam = createChaseCamera();
 
 let engine = null;
 let loading = false;
-let mode = 'title'; // 'title' | 'gate' | 'free' | 'film'
+let mode = 'title'; // 'title' | 'explore' | 'gate' | 'film'
 let paused = false;
 let invertY = false;
+let slowGlide = false;
+let mouseSteerEnabled = true;
 let flight = null;
-let freeRingsCount = 0;
+let exploreScore = 0;
+let exploreCombo = 1;
+let lastRingTime = -99;
 let rafId = 0;
 let lastFrameMs = 0;
 let calloutTimer = 0;
+let resetBlurNext = true;
 let best = loadBest();
+
+// Live 360° orbit camera during Open Exploration (V pinned or right-drag temporary)
+const liveOrbit = { enabled: false, yaw: 0, pitch: 0, zoom: 1 };
+const rightOrbit = { active: false, id: null, startX: 0, startY: 0, lastX: 0, lastY: 0, moved: false };
+const orbitDrag = { active: false, id: null, lastX: 0, lastY: 0 };
 
 // Film mode state
 let filmTime = 0;
 let filmPlaying = true;
 let filmOrbit = { yaw: 0, tilt: 0, zoom: 1, manual: false };
 
-// Input state (keyboard + pointer/touch drag)
+// Input state: keyboard priority, smooth hover mouse-aim, and floating touch thumbstick
+const STEER_KEYS = new Set([
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+]);
 const keys = new Set();
-const pointer = { active: false, id: null, startX: 0, startY: 0, x: 0, y: 0, dragMode: false };
+const mouseAim = { inside: false, rawX: 0, rawY: 0, targetX: 0, targetY: 0, x: 0, y: 0, active: false };
+const touchStick = { active: false, id: null, originX: 0, originY: 0, x: 0, y: 0 };
 let lastTapMs = 0;
+let lastWheelGlideMs = 0;
 
 function renderBestBadge() {
   const badge = el('bestBadge');
@@ -76,8 +128,17 @@ function renderBestBadge() {
     badge.hidden = true;
     return;
   }
-  const starStr = '★'.repeat(best.stars) + '☆'.repeat(3 - best.stars);
-  badge.textContent = `Best: ${best.score.toLocaleString()} pts · ${best.gates}/${TOTAL} gates · ${starStr}`;
+  const parts = [];
+  if (best.rings) parts.push(`Explored: ${best.rings}/40 rings`);
+  if (best.courseScore) {
+    const s = '★'.repeat(best.courseStars || 0) + '☆'.repeat(3 - (best.courseStars || 0));
+    parts.push(`Gate Run: ${best.courseScore.toLocaleString()} pts ${s}`);
+  }
+  if (!parts.length) {
+    badge.hidden = true;
+    return;
+  }
+  badge.textContent = parts.join('  ·  ');
   badge.hidden = false;
 }
 
@@ -89,6 +150,27 @@ function syncMuteIcons() {
   el('btnFilmMute').setAttribute('aria-label', sfx.muted ? 'Unmute' : 'Mute');
 }
 
+function syncModeButtons() {
+  const inExplore = mode === 'explore';
+  const inFlight = mode === 'explore' || mode === 'gate';
+  el('btnMouse').textContent = mouseSteerEnabled ? 'Mouse: On' : 'Mouse: Off';
+  el('btnMouse').classList.toggle('active', mouseSteerEnabled);
+  el('btnMouse').hidden = !inFlight;
+  el('btnSlow').textContent = slowGlide ? 'Slow Glide' : 'Cruise';
+  el('btnSlow').classList.toggle('active', slowGlide);
+  el('btnCam').textContent = liveOrbit.enabled ? '360° Orbit' : 'Chase';
+  el('btnCam').classList.toggle('active', liveOrbit.enabled);
+  el('btnInvert').textContent = invertY ? 'Y: Inverted' : 'Y: Normal';
+  el('btnInvert').classList.toggle('active', invertY);
+  el('warpSelect').hidden = !inExplore;
+  el('btnSlow').hidden = !inExplore;
+  el('btnCam').hidden = !inExplore;
+  el('courseWrap').hidden = inExplore;
+  el('statMainLabel').textContent = inExplore ? 'RINGS' : 'SCORE';
+  el('statSubLabel').textContent = inExplore ? 'ALTITUDE' : 'GATES';
+  el('btnSwitchMode').textContent = inExplore ? 'Try Ridge Gate Run' : 'Switch to Open Explore';
+}
+
 function showCallout(text, tone = 'gold') {
   const box = el('callout');
   box.textContent = text;
@@ -96,7 +178,7 @@ function showCallout(text, tone = 'gold') {
   clearTimeout(calloutTimer);
   calloutTimer = setTimeout(() => {
     box.classList.remove('show');
-  }, 1100);
+  }, 1250);
 }
 
 async function ensureEngine() {
@@ -104,7 +186,7 @@ async function ensureEngine() {
   if (engine && engine.quality === q) return engine;
   loading = true;
   el('status').textContent = 'Preparing Khnorng Phsar 3D world…';
-  el('btnPlay').disabled = el('btnFree').disabled = el('btnFilm').disabled = true;
+  el('btnExplore').disabled = el('btnGateRun').disabled = el('btnFilm').disabled = true;
 
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
@@ -112,9 +194,7 @@ async function ensureEngine() {
   const width = q >= 1 ? 1536 : q === 0 ? 1280 : 960;
   const h = Math.round((width * 9) / 16);
 
-  if (engine?.renderer) {
-    engine.renderer.dispose();
-  }
+  if (engine?.renderer) engine.renderer.dispose();
 
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -136,9 +216,8 @@ async function ensureEngine() {
   const shade = shadow(u, q < 0 ? 192 : 320);
   const post = lens(renderer, width, h, q);
 
-  // Build initial gates container (replaced on each fresh Flight)
   let gateField = null;
-  const freeRings = createFreeRings(stage, u);
+  const freeRings = createFreeRings(stage, u, makeGates());
   freeRings.setVisible(false);
 
   engine = {
@@ -165,29 +244,147 @@ async function ensureEngine() {
 
   loading = false;
   el('status').textContent = '';
-  el('btnPlay').disabled = el('btnFree').disabled = el('btnFilm').disabled = false;
+  el('btnExplore').disabled = el('btnGateRun').disabled = el('btnFilm').disabled = false;
   window.ready = true;
   return engine;
+}
+
+function hasSteerKey() {
+  for (const code of STEER_KEYS) {
+    if (keys.has(code)) return true;
+  }
+  return false;
+}
+
+function shapeAimAxis(v) {
+  const dz = 0.09;
+  const a = Math.abs(v);
+  if (a <= dz) return 0;
+  return Math.sign(v) * Math.pow((a - dz) / (1 - dz), 1.35);
+}
+
+function recomputeMouseAimFromRaw() {
+  let tx = shapeAimAxis(mouseAim.rawX) * 0.92;
+  let ty = shapeAimAxis(mouseAim.rawY) * 0.88;
+  const mag = Math.hypot(tx, ty);
+  if (mag > 1) {
+    tx /= mag;
+    ty /= mag;
+  }
+  mouseAim.targetX = tx;
+  mouseAim.targetY = ty;
+}
+
+function isAimGuideVisible() {
+  return (
+    mouseSteerEnabled &&
+    mouseAim.inside &&
+    mouseAim.active &&
+    !liveOrbit.enabled &&
+    !rightOrbit.active &&
+    !paused &&
+    !hasSteerKey() &&
+    (mode === 'explore' || mode === 'gate')
+  );
+}
+
+function syncAimGuide() {
+  const guide = el('aimGuide');
+  const show = isAimGuideVisible();
+  guide.hidden = !show;
+  if (!show) return;
+  const px = (mouseAim.rawX * 0.5 + 0.5) * 100;
+  const py = (-mouseAim.rawY * 0.5 + 0.5) * 100;
+  const pxStr = px.toFixed(2);
+  const pyStr = py.toFixed(2);
+  const dot = el('aimDot');
+  dot.style.left = `${pxStr}%`;
+  dot.style.top = `${pyStr}%`;
+  const line = el('aimSvgLine');
+  line.setAttribute('x2', pxStr);
+  line.setAttribute('y2', pyStr);
+}
+
+function updateMouseAimSmoothing(dt) {
+  if (!isAimGuideVisible()) {
+    mouseAim.x = 0;
+    mouseAim.y = 0;
+    return;
+  }
+  const alpha = 1 - Math.exp(-14 * dt);
+  mouseAim.x = mouseAim.targetX === 0 ? 0 : mouseAim.x + (mouseAim.targetX - mouseAim.x) * alpha;
+  mouseAim.y = mouseAim.targetY === 0 ? 0 : mouseAim.y + (mouseAim.targetY - mouseAim.y) * alpha;
+}
+
+function clearMouseAim(keepInside = false) {
+  if (!keepInside) mouseAim.inside = false;
+  mouseAim.targetX = 0;
+  mouseAim.targetY = 0;
+  mouseAim.x = 0;
+  mouseAim.y = 0;
+  syncAimGuide();
+}
+
+function resetTouchStick() {
+  touchStick.active = false;
+  touchStick.id = null;
+  touchStick.x = 0;
+  touchStick.y = 0;
+  el('touchStick').hidden = true;
+  el('touchKnob').style.transform = 'translate(-50%, -50%)';
+}
+
+function resetPointerDrags() {
+  orbitDrag.active = false;
+  orbitDrag.id = null;
+  if (rightOrbit.active) {
+    rightOrbit.active = false;
+    rightOrbit.id = null;
+    rightOrbit.moved = false;
+    if (!liveOrbit.enabled) {
+      liveOrbit.yaw = 0;
+      liveOrbit.pitch = 0;
+      liveOrbit.zoom = 1;
+    }
+  }
+  resetTouchStick();
+}
+
+function activeOrbit() {
+  return mode === 'explore' && (liveOrbit.enabled || rightOrbit.active)
+    ? { ...liveOrbit, enabled: true }
+    : null;
 }
 
 function readInput() {
   let kx = 0;
   let ky = 0;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) kx -= 1;
-  if (keys.has('KeyD') || keys.has('ArrowRight')) kx += 1;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) ky += 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) ky -= 1;
-
-  if (pointer.active && pointer.dragMode) {
-    kx = clamp(kx + pointer.x, -1, 1);
-    ky = clamp(ky + pointer.y, -1, 1);
+  if (hasSteerKey()) {
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) kx -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) kx += 1;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) ky += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) ky -= 1;
+  } else if (touchStick.active && !liveOrbit.enabled) {
+    kx = touchStick.x;
+    ky = touchStick.y;
+  } else if (
+    mouseSteerEnabled &&
+    mouseAim.inside &&
+    mouseAim.active &&
+    !liveOrbit.enabled &&
+    !rightOrbit.active
+  ) {
+    kx = mouseAim.x;
+    ky = mouseAim.y;
   }
+  kx = clamp(kx, -1, 1);
+  ky = clamp(ky, -1, 1);
   if (invertY) ky = -ky;
-  return { x: kx, y: ky };
+  return { x: kx, y: ky, slow: slowGlide };
 }
 
 function triggerSpin() {
-  if (!flight || paused || (mode !== 'gate' && mode !== 'free')) return false;
+  if (!flight || paused || (mode !== 'explore' && mode !== 'gate')) return false;
   const inp = readInput();
   const side = inp.x !== 0 ? Math.sign(inp.x) : 0;
   const ok = flight.spin(side);
@@ -200,16 +397,20 @@ function showTitle() {
   sfx.stopMusic();
   mode = 'title';
   paused = false;
+  liveOrbit.enabled = false;
+  resetPointerDrags();
+  clearMouseAim();
   el('titleCard').hidden = false;
   el('view').hidden = true;
   el('gameHud').hidden = true;
   el('filmHud').hidden = true;
   el('pauseModal').hidden = true;
-  el('resultModal').hidden = true;
+  el('courseBanner').hidden = true;
+  syncModeButtons();
   renderBestBadge();
 }
 
-async function startFlight(free = false) {
+async function startFlight(openWorld = true) {
   if (loading) return;
   sfx.unlock();
   try {
@@ -217,25 +418,35 @@ async function startFlight(free = false) {
   } catch (err) {
     console.error(err);
     loading = false;
-    el('btnPlay').disabled = el('btnFree').disabled = el('btnFilm').disabled = false;
+    el('btnExplore').disabled = el('btnGateRun').disabled = el('btnFilm').disabled = false;
     el('status').textContent = 'WebGL 2 could not initialize on this device.';
     return;
   }
 
-  mode = free ? 'free' : 'gate';
+  mode = openWorld ? 'explore' : 'gate';
   paused = false;
-  freeRingsCount = 0;
-  flight = new Flight(free);
+  slowGlide = false;
+  liveOrbit.enabled = false;
+  liveOrbit.yaw = 0;
+  liveOrbit.pitch = 0;
+  liveOrbit.zoom = 1;
+  resetPointerDrags();
+  clearMouseAim();
+  exploreScore = 0;
+  exploreCombo = 1;
+  lastRingTime = -99;
+  flight = new Flight(openWorld);
   chaseCam.reset();
+  resetBlurNext = true;
 
-  if (!free) {
-    engine.setGates(flight.gates);
-    engine.gateField.setVisible(true);
-    engine.freeRings.setVisible(false);
-  } else {
+  if (openWorld) {
     if (engine.gateField) engine.gateField.setVisible(false);
     engine.freeRings.reset();
     engine.freeRings.setVisible(true);
+  } else {
+    engine.setGates(flight.gates);
+    engine.gateField.setVisible(true);
+    engine.freeRings.setVisible(false);
   }
 
   el('titleCard').hidden = true;
@@ -243,15 +454,15 @@ async function startFlight(free = false) {
   el('gameHud').hidden = false;
   el('filmHud').hidden = true;
   el('pauseModal').hidden = true;
-  el('resultModal').hidden = true;
+  el('courseBanner').hidden = true;
   el('edgeWarn').hidden = true;
-  el('courseWrap').hidden = free;
-  el('statMainLabel').textContent = free ? 'RINGS' : 'SCORE';
-  el('statSubLabel').textContent = free ? 'ALTITUDE' : 'GATES';
   el('hudCombo').hidden = true;
+  el('warpSelect').value = '';
+  syncModeButtons();
+  syncAimGuide();
 
-  // Start Vanthan Cambodian fusion soundtrack (loops smoothly in Free Flight!)
-  sfx.startMusic(free, free ? 0 : 0.98);
+  // Loop Vanthan's Cambodian score smoothly so exploration music never cuts out!
+  sfx.startMusic(true, openWorld ? 0 : 0.98);
   lastFrameMs = performance.now();
   cancelAnimationFrame(rafId);
   rafId = requestAnimationFrame(gameTick);
@@ -269,6 +480,9 @@ async function startFilmMode() {
   }
   mode = 'film';
   paused = false;
+  liveOrbit.enabled = false;
+  resetPointerDrags();
+  clearMouseAim();
   flight = null;
   filmTime = 0;
   filmPlaying = true;
@@ -282,8 +496,8 @@ async function startFilmMode() {
   el('gameHud').hidden = true;
   el('filmHud').hidden = false;
   el('pauseModal').hidden = true;
-  el('resultModal').hidden = true;
   el('btnFilmToggle').textContent = 'Pause';
+  syncModeButtons();
 
   sfx.startMusic(false, 0);
   lastFrameMs = performance.now();
@@ -291,12 +505,37 @@ async function startFilmMode() {
   rafId = requestAnimationFrame(filmTick);
 }
 
+function transitionCourseToOpenWorld() {
+  // Seamlessly celebrate summit completion AND unlock all 40 open-world rings with ZERO end-game lock!
+  const starCount = stars(flight.collected);
+  sfx.playFinish(starCount);
+
+  const prev = best || {};
+  const isNewBest = !prev.courseScore || flight.score > prev.courseScore;
+  if (isNewBest) {
+    best = { ...prev, courseScore: flight.score, courseStars: starCount, courseGates: flight.collected };
+    saveBest(best);
+  }
+
+  mode = 'explore';
+  if (engine.gateField) engine.gateField.setVisible(false);
+  engine.freeRings.reset();
+  engine.freeRings.setVisible(true);
+  syncModeButtons();
+
+  el('bannerStars').textContent = '★'.repeat(starCount) + '☆'.repeat(3 - starCount);
+  el('bannerTitle').textContent =
+    starCount === 3 ? 'Summit Master!' : starCount >= 1 ? 'Summit Reached!' : 'Ridge Completed!';
+  el('bannerStats').textContent = `${flight.collected}/${TOTAL} gates · ${flight.score.toLocaleString()} pts${isNewBest ? ' (NEW BEST!)' : ''} · Open World Active — Keep Exploring!`;
+  el('courseBanner').hidden = false;
+}
+
 function handleEvents() {
   while (flight.events.length) {
     const ev = flight.events.shift();
     if (ev.type === 'launch') {
       sfx.playLaunch();
-      showCallout('TAKEOFF!', 'gold');
+      showCallout(mode === 'explore' ? 'OPEN SKIES — EXPLORE FREELY!' : 'TAKEOFF!', 'gold');
     } else if (ev.type === 'land') {
       sfx.playLand();
     } else if (ev.type === 'pass') {
@@ -316,67 +555,48 @@ function handleEvents() {
     } else if (ev.type === 'miss') {
       sfx.playMiss();
       showCallout('MISSED GATE', 'muted');
-    } else if (ev.type === 'finish') {
-      showResults();
+    } else if (ev.type === 'course_complete') {
+      transitionCourseToOpenWorld();
     }
   }
 }
 
-function showResults() {
-  const starCount = stars(flight.collected);
-  sfx.playFinish(starCount);
-
-  const isNewBest = !best || flight.score > best.score;
-  if (isNewBest) {
-    best = { score: flight.score, gates: flight.collected, stars: starCount };
-    saveBest(best);
-  }
-
-  el('resKicker').textContent = flight.collected >= GOAL ? 'SUMMIT TRIUMPH' : 'FLIGHT COMPLETE';
-  el('resTitle').textContent =
-    starCount === 3
-      ? 'Master of Khnorng Phsar!'
-      : starCount === 2
-        ? 'Soaring Guardian!'
-        : starCount === 1
-          ? 'Ridge Cleared!'
-          : 'Try Again!';
-  el('resStars').innerHTML = [1, 2, 3]
-    .map((n) => `<span class="star-icon ${n <= starCount ? 'lit' : ''}">★</span>`)
-    .join('');
-  el('resScore').textContent = flight.score.toLocaleString();
-  el('resNewBest').hidden = !isNewBest;
-  el('resGates').textContent = `${flight.collected} / ${TOTAL}`;
-  el('resPerfect').textContent = String(flight.perfect);
-  el('resTricks').textContent = String(flight.tricks);
-  el('resChain').textContent = `${flight.longest}×`;
-  el('resultModal').hidden = false;
-}
-
 function updateGatePointer() {
   const ptr = el('gatePointer');
-  if (mode !== 'gate' || !flight || !flight.next || !flight.flying) {
+  if (!flight || !flight.flying || (mode !== 'gate' && mode !== 'explore')) {
     ptr.hidden = true;
     return;
   }
-  const gPos = flight.next.center.clone();
-  const dist = flight.world.distanceTo(gPos);
-  const ndc = gPos.project(engine.cam);
-  const offCenter = Math.abs(ndc.x) > 0.42 || Math.abs(ndc.y) > 0.36 || ndc.z > 1;
-  if (!offCenter || dist < 12) {
+
+  let targetPos = null;
+  if (mode === 'gate' && flight.next) {
+    targetPos = flight.next.center;
+  } else if (mode === 'explore' && engine?.freeRings && !liveOrbit.enabled && !rightOrbit.active) {
+    const nr = engine.freeRings.nearestRing(flight.world);
+    if (nr) targetPos = nr.center;
+  }
+
+  if (!targetPos) {
     ptr.hidden = true;
     return;
   }
+
+  const dist = flight.world.distanceTo(targetPos);
+  const ndc = targetPos.clone().project(engine.cam);
+  const offCenter = Math.abs(ndc.x) > 0.44 || Math.abs(ndc.y) > 0.38 || ndc.z > 1;
+  if (!offCenter || dist < 14) {
+    ptr.hidden = true;
+    return;
+  }
+
   ptr.hidden = false;
   let sx = ndc.z > 1 ? -ndc.x : ndc.x;
   let sy = ndc.z > 1 ? -ndc.y : ndc.y;
   const len = Math.hypot(sx, sy) || 1;
   sx /= len;
   sy /= len;
-  const px = 50 + sx * 39;
-  const py = 50 - sy * 34;
-  ptr.style.left = `${clamp(px, 8, 92)}%`;
-  ptr.style.top = `${clamp(py, 14, 82)}%`;
+  ptr.style.left = `${clamp(50 + sx * 39, 8, 92)}%`;
+  ptr.style.top = `${clamp(50 - sy * 34, 16, 80)}%`;
   const angleDeg = (Math.atan2(sx, sy) * 180) / Math.PI;
   ptr.querySelector('.pointer-arrow').style.transform = `rotate(${angleDeg}deg)`;
   el('gateDist').textContent = `${Math.round(dist)}m`;
@@ -384,6 +604,11 @@ function updateGatePointer() {
 
 function updateHud() {
   if (!flight) return;
+  const agl = Math.max(0, Math.round(flight.world.y - height(flight.world.x, -flight.world.z)));
+  const headingAz = Math.atan2(flight.track.dir.x, -flight.track.dir.z);
+  el('hudCompass').textContent = `${compassLabel(headingAz)} · ${mode === 'explore' ? 'OPEN WORLD' : 'GATE RUN'}`;
+  el('hudZone').textContent = zoneName(flight.world);
+
   if (mode === 'gate') {
     el('hudScore').textContent = flight.score.toLocaleString();
     el('hudGates').textContent = `${flight.collected} / ${TOTAL}`;
@@ -391,11 +616,16 @@ function updateHud() {
     cp.hidden = flight.combo <= 1;
     cp.textContent = `×${flight.combo}`;
     el('courseFill').style.width = `${clamp((flight.t - 1.5) / 26.8, 0, 1) * 100}%`;
-    el('telemetry').textContent = `${Math.round(flight.speed)} m/s`;
+    el('telemetry').textContent = `${Math.round(flight.speed)} m/s · ${agl}m AGL`;
   } else {
-    const agl = Math.max(0, Math.round(flight.world.y - height(flight.world.x, -flight.world.z)));
-    el('hudScore').textContent = String(freeRingsCount);
+    const discovered = engine?.freeRings?.discoveredCount || 0;
+    const total = engine?.freeRings?.total || 40;
+    el('hudScore').textContent = `${discovered} / ${total}`;
     el('hudGates').textContent = `${agl}m`;
+    const cp = el('hudCombo');
+    if (flight.elapsed - lastRingTime > 9) exploreCombo = 1;
+    cp.hidden = exploreCombo <= 1;
+    cp.textContent = `×${exploreCombo}`;
     el('edgeWarn').hidden = !flight.edge;
     el('telemetry').textContent = `${Math.round(flight.speed)} m/s · ${(flight.distance / 1000).toFixed(2)} km`;
   }
@@ -408,27 +638,38 @@ function updateHud() {
   el('btnSpinTouch').classList.toggle('dim', r < 1 || !flight.flying);
 }
 
-let resetBlurNext = true;
-
 function renderGameFrame(dt) {
   const { u, stage, cast, cam, actor, shade, grass, gust, post, gateField, freeRings } = engine;
   u.clock.value = flight.elapsed;
   u.player.value.copy(flight.world);
 
-  chaseCam.update(cam, flight, dt);
+  chaseCam.update(cam, flight, dt, activeOrbit());
   actor.update(flight.t, flight);
   shade(actor, flight.t, flight.free);
   grass(cam);
-  gust(flight.t, flight.boost * 0.72 + (flight.combo - 1) * 0.08);
+  gust(flight.t, flight.boost * 0.72 + (mode === 'gate' ? (flight.combo - 1) * 0.08 : (exploreCombo - 1) * 0.06));
 
-  if (!flight.free && gateField) {
+  if (mode === 'gate' && gateField) {
     gateField.sync(flight, flight.elapsed);
-  } else if (flight.free) {
-    freeRings.update(flight, flight.elapsed, () => {
-      freeRingsCount++;
+  } else if (mode === 'explore') {
+    freeRings.update(flight, flight.elapsed, ({ ring, firstTime, discoveredCount, total }) => {
+      const trick = flight.rollTime < 0.85;
+      if (flight.elapsed - lastRingTime < 9) exploreCombo = Math.min(5, exploreCombo + 1);
+      else exploreCombo = 1;
+      lastRingTime = flight.elapsed;
+      const pts = (100 + (trick ? 100 : 0)) * exploreCombo;
+      exploreScore += pts;
       flight.flash = 1;
-      sfx.playGatePass((freeRingsCount % 5) + 1, true, false);
-      showCallout(`SPIRIT RING #${freeRingsCount}!`, 'emerald');
+      sfx.playGatePass(exploreCombo, firstTime, trick);
+      const label = firstTime
+        ? `${ring.zone.toUpperCase()} RING ${discoveredCount}/${total}${trick ? ' · SPIN!' : ''}`
+        : `SKY RING +${pts}${trick ? ' · SPIN!' : ''}`;
+      showCallout(label, firstTime || trick ? 'emerald' : 'gold');
+      const prev = best || {};
+      if (discoveredCount > (prev.rings || 0)) {
+        best = { ...prev, rings: discoveredCount };
+        saveBest(best);
+      }
     });
   }
 
@@ -442,11 +683,12 @@ function renderGameFrame(dt) {
 }
 
 function gameTick(now) {
-  if (mode !== 'gate' && mode !== 'free') return;
+  if (mode !== 'explore' && mode !== 'gate') return;
   const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameMs) * 0.001));
   lastFrameMs = now;
 
   if (!paused && flight) {
+    updateMouseAimSmoothing(dt);
     const inp = readInput();
     flight.advance(dt, inp);
     handleEvents();
@@ -510,15 +752,30 @@ function filmTick(now) {
 }
 
 function setPaused(p) {
-  if (mode !== 'gate' && mode !== 'free') return;
-  if (flight?.complete) return;
+  if (mode !== 'explore' && mode !== 'gate') return;
   paused = p;
   el('pauseModal').hidden = !paused;
-  if (paused) sfx.pauseMusic();
-  else {
+  if (paused) {
+    resetPointerDrags();
+    clearMouseAim();
+    sfx.pauseMusic();
+  } else {
     lastFrameMs = performance.now();
+    resetBlurNext = true;
+    syncAimGuide();
     sfx.resumeMusic();
   }
+}
+
+function warpTo(key) {
+  const lm = LANDMARKS[key];
+  if (!lm || !flight) return;
+  const x = route(lm.s) + lm.dx;
+  flight.teleport(x, lm.s, lm.alt, lm.az);
+  chaseCam.reset();
+  resetBlurNext = true;
+  sfx.playSpin();
+  showCallout(`WARPED TO ${lm.label.toUpperCase()}`, 'gold');
 }
 
 async function toggleFullscreen() {
@@ -529,25 +786,66 @@ async function toggleFullscreen() {
 }
 
 // Wire UI buttons
-el('btnPlay').onclick = () => startFlight(false);
-el('btnFree').onclick = () => startFlight(true);
+el('btnExplore').onclick = () => startFlight(true);
+el('btnGateRun').onclick = () => startFlight(false);
 el('btnFilm').onclick = () => startFilmMode();
 el('btnResume').onclick = () => setPaused(false);
 el('btnPause').onclick = () => setPaused(!paused);
-el('btnPauseRestart').onclick = () => startFlight(mode === 'free');
-el('btnRestart').onclick = () => startFlight(mode === 'free');
+el('btnSwitchMode').onclick = () => startFlight(mode !== 'explore');
 el('btnPauseHome').onclick = () => showTitle();
-el('btnAgain').onclick = () => startFlight(false);
-el('btnResFree').onclick = () => startFlight(true);
-el('btnResHome').onclick = () => showTitle();
+el('btnBannerReplay').onclick = () => startFlight(false);
+el('btnBannerClose').onclick = () => {
+  el('courseBanner').hidden = true;
+};
 el('btnFull').onclick = () => toggleFullscreen();
 el('btnSpinTouch').onclick = () => triggerSpin();
 
+el('warpSelect').onchange = (e) => {
+  if (e.target.value) {
+    warpTo(e.target.value);
+    e.target.value = '';
+    e.target.blur();
+  }
+};
+el('btnMouse').onclick = () => {
+  mouseSteerEnabled = !mouseSteerEnabled;
+  if (!mouseSteerEnabled) {
+    clearMouseAim(true);
+  } else if (mouseAim.inside && mouseAim.active && !liveOrbit.enabled && !rightOrbit.active && !hasSteerKey()) {
+    recomputeMouseAimFromRaw();
+    mouseAim.x = mouseAim.targetX === 0 ? 0 : mouseAim.targetX * 0.42;
+    mouseAim.y = mouseAim.targetY === 0 ? 0 : mouseAim.targetY * 0.42;
+  }
+  syncModeButtons();
+  syncAimGuide();
+  showCallout(mouseSteerEnabled ? 'MOUSE AIM ON' : 'MOUSE AIM OFF', 'gold');
+};
+el('btnSlow').onclick = () => {
+  slowGlide = !slowGlide;
+  syncModeButtons();
+  showCallout(slowGlide ? 'SLOW GLIDE' : 'CRUISE SPEED', 'gold');
+};
+el('btnCam').onclick = () => {
+  liveOrbit.enabled = !liveOrbit.enabled;
+  if (liveOrbit.enabled) {
+    resetTouchStick();
+    clearMouseAim(true);
+  } else {
+    liveOrbit.yaw = 0;
+    liveOrbit.pitch = 0;
+    liveOrbit.zoom = 1;
+    if (mouseSteerEnabled && mouseAim.inside && mouseAim.active && !hasSteerKey()) {
+      recomputeMouseAimFromRaw();
+    }
+  }
+  syncModeButtons();
+  syncAimGuide();
+  showCallout(liveOrbit.enabled ? '360° ORBIT — DRAG TO LOOK AROUND' : 'CHASE CAMERA', 'gold');
+};
 el('btnInvert').onclick = () => {
   invertY = !invertY;
-  el('btnInvert').textContent = invertY ? 'Y: Inverted' : 'Y: Normal';
+  syncModeButtons();
 };
-
 el('btnMute').onclick = el('btnFilmMute').onclick = () => {
   sfx.toggleMute();
   syncMuteIcons();
@@ -555,7 +853,7 @@ el('btnMute').onclick = el('btnFilmMute').onclick = () => {
 
 // Film controls
 el('btnFilmBack').onclick = () => showTitle();
-el('btnFilmPlayGame').onclick = () => startFlight(false);
+el('btnFilmExplore').onclick = () => startFlight(true);
 el('btnFilmReset').onclick = () => {
   filmOrbit = { yaw: 0, tilt: 0, zoom: 1, manual: false };
 };
@@ -583,12 +881,13 @@ el('filmScrub').oninput = (e) => {
 // Keyboard controls
 window.addEventListener('keydown', (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (document.activeElement?.tagName === 'SELECT') return;
   keys.add(e.code);
 
   if (mode === 'title') {
     if (e.code === 'Space' || e.code === 'Enter') {
       e.preventDefault();
-      startFlight(false);
+      startFlight(true);
     }
     return;
   }
@@ -607,17 +906,30 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  // Gate / Free flight controls
+  if (STEER_KEYS.has(e.code)) {
+    mouseAim.active = false;
+    mouseAim.targetX = 0;
+    mouseAim.targetY = 0;
+    mouseAim.x = 0;
+    mouseAim.y = 0;
+    syncAimGuide();
+  }
+
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
     e.preventDefault();
   }
   if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') {
     if (!e.repeat) triggerSpin();
+  } else if (e.code === 'KeyG') {
+    if (!e.repeat) el('btnMouse').click();
+  } else if (e.code === 'KeyC' || e.code === 'KeyQ') {
+    if (!e.repeat && mode === 'explore') el('btnSlow').click();
+  } else if (e.code === 'KeyV') {
+    if (!e.repeat && mode === 'explore') el('btnCam').click();
   } else if (e.code === 'KeyP' || e.code === 'Escape') {
-    if (flight?.complete) showTitle();
-    else setPaused(!paused);
+    setPaused(!paused);
   } else if (e.code === 'KeyR') {
-    startFlight(mode === 'free');
+    startFlight(mode === 'explore');
   } else if (e.code === 'KeyM') {
     sfx.toggleMute();
     syncMuteIcons();
@@ -625,8 +937,6 @@ window.addEventListener('keydown', (e) => {
     el('btnInvert').click();
   } else if (e.code === 'KeyF') {
     toggleFullscreen();
-  } else if (e.code === 'Enter' && flight?.complete) {
-    startFlight(false);
   }
 });
 
@@ -634,57 +944,259 @@ window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
 });
 
-// Pointer / Touch drag steering (and orbit in 3D Film mode)
+window.addEventListener('blur', () => {
+  keys.clear();
+  resetPointerDrags();
+  clearMouseAim();
+});
+
+// Desktop hover mouse-aim steering, right-drag temporary 360° orbit, left-click spin, and floating touch thumbstick
 const canvasEl = el('view');
 canvasEl.addEventListener('pointerdown', (e) => {
   sfx.unlock();
-  if (e.button === 2 && (mode === 'gate' || mode === 'free')) {
-    triggerSpin();
+
+  if (mode === 'film') {
+    try {
+      canvasEl.setPointerCapture(e.pointerId);
+    } catch {}
+    orbitDrag.active = true;
+    orbitDrag.id = e.pointerId;
+    orbitDrag.lastX = e.clientX;
+    orbitDrag.lastY = e.clientY;
     return;
   }
-  canvasEl.setPointerCapture(e.pointerId);
-  const now = performance.now();
-  if ((mode === 'gate' || mode === 'free') && now - lastTapMs < 290) {
-    triggerSpin();
+
+  if (paused || (mode !== 'explore' && mode !== 'gate')) return;
+
+  if (e.pointerType === 'touch') {
+    if (mode === 'explore' && liveOrbit.enabled) {
+      try {
+        canvasEl.setPointerCapture(e.pointerId);
+      } catch {}
+      orbitDrag.active = true;
+      orbitDrag.id = e.pointerId;
+      orbitDrag.lastX = e.clientX;
+      orbitDrag.lastY = e.clientY;
+      return;
+    }
+
+    const now = performance.now();
+    if (now - lastTapMs < 290) {
+      triggerSpin();
+    }
+    lastTapMs = now;
+
+    if (touchStick.active) return;
+    try {
+      canvasEl.setPointerCapture(e.pointerId);
+    } catch {}
+    const rect = el('frame').getBoundingClientRect();
+    touchStick.active = true;
+    touchStick.id = e.pointerId;
+    touchStick.originX = e.clientX;
+    touchStick.originY = e.clientY;
+    touchStick.x = 0;
+    touchStick.y = 0;
+    const stick = el('touchStick');
+    stick.style.left = `${e.clientX - rect.left}px`;
+    stick.style.top = `${e.clientY - rect.top}px`;
+    el('touchKnob').style.transform = 'translate(-50%, -50%)';
+    stick.hidden = false;
+    clearMouseAim();
+    return;
   }
-  lastTapMs = now;
-  pointer.active = true;
-  pointer.id = e.pointerId;
-  pointer.startX = e.clientX;
-  pointer.startY = e.clientY;
-  pointer.x = 0;
-  pointer.y = 0;
-  pointer.dragMode = false;
+
+  // Desktop right-click: temporary 360° orbit in explore mode (short click or gate mode triggers spin)
+  if (e.button === 2) {
+    if (mode === 'gate') {
+      triggerSpin();
+      return;
+    }
+    try {
+      canvasEl.setPointerCapture(e.pointerId);
+    } catch {}
+    rightOrbit.active = true;
+    rightOrbit.id = e.pointerId;
+    rightOrbit.startX = e.clientX;
+    rightOrbit.startY = e.clientY;
+    rightOrbit.lastX = e.clientX;
+    rightOrbit.lastY = e.clientY;
+    rightOrbit.moved = false;
+    clearMouseAim(true);
+    return;
+  }
+
+  // Desktop left-click: drag pinned orbit if liveOrbit is enabled, otherwise Spin Boost
+  if (e.button === 0) {
+    if (mode === 'explore' && liveOrbit.enabled) {
+      try {
+        canvasEl.setPointerCapture(e.pointerId);
+      } catch {}
+      orbitDrag.active = true;
+      orbitDrag.id = e.pointerId;
+      orbitDrag.lastX = e.clientX;
+      orbitDrag.lastY = e.clientY;
+    } else {
+      triggerSpin();
+    }
+  }
 });
 
 canvasEl.addEventListener('pointermove', (e) => {
-  if (!pointer.active || e.pointerId !== pointer.id) return;
-  const dx = e.clientX - pointer.startX;
-  const dy = e.clientY - pointer.startY;
-  if (mode === 'film') {
-    pointer.startX = e.clientX;
-    pointer.startY = e.clientY;
-    filmOrbit.yaw -= (dx * 5.2) / Math.max(300, canvasEl.clientWidth);
-    filmOrbit.tilt = clamp(filmOrbit.tilt + (dy * 3.2) / Math.max(300, canvasEl.clientWidth), -1.45, 1.45);
-    filmOrbit.manual = true;
+  // 1. Film mode or pinned 360° orbit drag
+  if (orbitDrag.active && e.pointerId === orbitDrag.id) {
+    const dx = e.clientX - orbitDrag.lastX;
+    const dy = e.clientY - orbitDrag.lastY;
+    orbitDrag.lastX = e.clientX;
+    orbitDrag.lastY = e.clientY;
+    const span = Math.max(300, canvasEl.clientWidth);
+    if (mode === 'film') {
+      filmOrbit.yaw -= (dx * 5.2) / span;
+      filmOrbit.tilt = clamp(filmOrbit.tilt + (dy * 3.2) / span, -1.45, 1.45);
+      filmOrbit.manual = true;
+    } else if (mode === 'explore' && liveOrbit.enabled) {
+      liveOrbit.yaw -= (dx * 4.8) / span;
+      liveOrbit.pitch = clamp(liveOrbit.pitch + (dy * 2.8) / span, -0.75, 1.15);
+    }
     return;
   }
-  if (Math.hypot(dx, dy) > 6) pointer.dragMode = true;
-  const span = Math.min(130, canvasEl.clientWidth * 0.22);
-  pointer.x = clamp(dx / span, -1, 1);
-  pointer.y = clamp(-dy / span, -1, 1);
+
+  // 2. Temporary right-click 360° orbit drag in explore mode
+  if (rightOrbit.active && e.pointerId === rightOrbit.id) {
+    const dx = e.clientX - rightOrbit.lastX;
+    const dy = e.clientY - rightOrbit.lastY;
+    rightOrbit.lastX = e.clientX;
+    rightOrbit.lastY = e.clientY;
+    if (Math.hypot(e.clientX - rightOrbit.startX, e.clientY - rightOrbit.startY) > 6) {
+      rightOrbit.moved = true;
+    }
+    const span = Math.max(300, canvasEl.clientWidth);
+    liveOrbit.yaw -= (dx * 4.8) / span;
+    liveOrbit.pitch = clamp(liveOrbit.pitch + (dy * 2.8) / span, -0.75, 1.15);
+    return;
+  }
+
+  // 3. Floating touch virtual thumbstick
+  if (touchStick.active && e.pointerId === touchStick.id) {
+    const maxR = 44;
+    let dx = e.clientX - touchStick.originX;
+    let dy = e.clientY - touchStick.originY;
+    const rawDist = Math.hypot(dx, dy);
+    const dead = 5;
+    if (rawDist <= dead) {
+      touchStick.x = 0;
+      touchStick.y = 0;
+    } else {
+      const clampedDist = Math.min(rawDist, maxR);
+      const ux = dx / rawDist;
+      const uy = dy / rawDist;
+      const scale = (clampedDist - dead) / (maxR - dead);
+      touchStick.x = clamp(ux * scale, -1, 1);
+      touchStick.y = clamp(-uy * scale, -1, 1);
+      dx = ux * clampedDist;
+      dy = uy * clampedDist;
+    }
+    el('touchKnob').style.transform = `translate(-50%, -50%) translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+    return;
+  }
+
+  // 4. Effortless desktop hover mouse-aim steering
+  if (e.pointerType === 'touch') return;
+  if (paused || (mode !== 'explore' && mode !== 'gate')) return;
+
+  const rect = canvasEl.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const nx = clamp(((e.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
+  const ny = clamp(-(((e.clientY - rect.top) / rect.height) * 2 - 1), -1, 1);
+
+  mouseAim.inside = true;
+  mouseAim.rawX = nx;
+  mouseAim.rawY = ny;
+
+  if (hasSteerKey()) {
+    mouseAim.active = false;
+    mouseAim.targetX = 0;
+    mouseAim.targetY = 0;
+    mouseAim.x = 0;
+    mouseAim.y = 0;
+    syncAimGuide();
+    return;
+  }
+
+  mouseAim.active = true;
+  if (!mouseSteerEnabled || liveOrbit.enabled) {
+    mouseAim.targetX = 0;
+    mouseAim.targetY = 0;
+    mouseAim.x = 0;
+    mouseAim.y = 0;
+    syncAimGuide();
+    return;
+  }
+
+  recomputeMouseAimFromRaw();
+  mouseAim.x = mouseAim.targetX === 0 ? 0 : mouseAim.x + (mouseAim.targetX - mouseAim.x) * 0.42;
+  mouseAim.y = mouseAim.targetY === 0 ? 0 : mouseAim.y + (mouseAim.targetY - mouseAim.y) * 0.42;
+  syncAimGuide();
 });
 
 const endPointer = (e) => {
-  if (e.pointerId !== pointer.id) return;
-  pointer.active = false;
-  pointer.dragMode = false;
-  pointer.x = 0;
-  pointer.y = 0;
+  if (orbitDrag.active && e.pointerId === orbitDrag.id) {
+    orbitDrag.active = false;
+    orbitDrag.id = null;
+  }
+  if (rightOrbit.active && e.pointerId === rightOrbit.id) {
+    const wasMoved = rightOrbit.moved;
+    rightOrbit.active = false;
+    rightOrbit.id = null;
+    rightOrbit.moved = false;
+    if (!liveOrbit.enabled) {
+      liveOrbit.yaw = 0;
+      liveOrbit.pitch = 0;
+      liveOrbit.zoom = 1;
+    }
+    if (e.type === 'pointerup' && !wasMoved && !liveOrbit.enabled && !paused && mode === 'explore') {
+      triggerSpin();
+    }
+    const rect = canvasEl.getBoundingClientRect();
+    if (
+      rect.width &&
+      rect.height &&
+      e.clientX >= rect.left &&
+      e.clientX <= rect.right &&
+      e.clientY >= rect.top &&
+      e.clientY <= rect.bottom
+    ) {
+      mouseAim.inside = true;
+      mouseAim.rawX = clamp(((e.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
+      mouseAim.rawY = clamp(-(((e.clientY - rect.top) / rect.height) * 2 - 1), -1, 1);
+      if (mouseSteerEnabled && mouseAim.active && !liveOrbit.enabled && !hasSteerKey()) {
+        recomputeMouseAimFromRaw();
+      }
+    } else {
+      clearMouseAim();
+    }
+    syncAimGuide();
+  }
+  if (touchStick.active && e.pointerId === touchStick.id) {
+    resetTouchStick();
+  }
+  try {
+    if (canvasEl.hasPointerCapture?.(e.pointerId)) {
+      canvasEl.releasePointerCapture(e.pointerId);
+    }
+  } catch {}
 };
 canvasEl.addEventListener('pointerup', endPointer);
 canvasEl.addEventListener('pointercancel', endPointer);
+canvasEl.addEventListener('pointerleave', () => {
+  if (!rightOrbit.active) {
+    clearMouseAim();
+  }
+});
 canvasEl.addEventListener('contextmenu', (e) => e.preventDefault());
+el('frame').addEventListener('contextmenu', (e) => {
+  if (mode !== 'title') e.preventDefault();
+});
 canvasEl.addEventListener(
   'wheel',
   (e) => {
@@ -692,18 +1204,32 @@ canvasEl.addEventListener(
       e.preventDefault();
       filmOrbit.zoom = clamp(filmOrbit.zoom * Math.exp(0.001 * e.deltaY), 0.48, 2.6);
       filmOrbit.manual = true;
+    } else if (mode === 'explore' && (liveOrbit.enabled || rightOrbit.active)) {
+      e.preventDefault();
+      liveOrbit.zoom = clamp(liveOrbit.zoom * Math.exp(0.001 * e.deltaY), 0.55, 2.6);
+    } else if (mode === 'explore' && !paused) {
+      e.preventDefault();
+      if (Math.abs(e.deltaY) < 4) return;
+      const wantSlow = e.deltaY > 0;
+      const now = performance.now();
+      if (wantSlow !== slowGlide && now - lastWheelGlideMs > 280) {
+        lastWheelGlideMs = now;
+        slowGlide = wantSlow;
+        syncModeButtons();
+        showCallout(slowGlide ? 'SLOW GLIDE' : 'CRUISE SPEED', 'gold');
+      }
     }
   },
   { passive: false },
 );
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && (mode === 'gate' || mode === 'free') && !paused && !flight?.complete) {
+  if (document.hidden && (mode === 'explore' || mode === 'gate') && !paused) {
     setPaused(true);
   }
 });
 
-// Expose clean diagnostics hook for automated Playwright gameplay verification
+// Clean test hook for automated verification
 window.__game = {
   get mode() {
     return mode;
@@ -714,29 +1240,53 @@ window.__game = {
   get flight() {
     return flight;
   },
+  get rings() {
+    return engine?.freeRings || null;
+  },
+  get mouseSteer() {
+    return mouseSteerEnabled;
+  },
+  get aimActive() {
+    return isAimGuideVisible();
+  },
+  get slowGlide() {
+    return slowGlide;
+  },
+  get rightOrbit() {
+    return rightOrbit.active;
+  },
+  readInput: () => readInput(),
+  startExplore: () => startFlight(true),
   startGate: () => startFlight(false),
-  startFree: () => startFlight(true),
   startFilm: () => startFilmMode(),
+  warp: (k) => warpTo(k),
+  toggleOrbit: () => el('btnCam').click(),
   spin: () => triggerSpin(),
-  stepTest(seconds, inp = { x: 0, y: 0 }, doRender = true) {
+  stepTest(seconds, inp = null, doRender = true) {
     if (!flight || !engine) return;
     const step = 1 / 60;
-    for (let t = 0; t < seconds && !flight.complete; t += step) {
-      flight.advance(step, inp);
-      chaseCam.update(engine.cam, flight, step);
+    for (let t = 0; t < seconds; t += step) {
+      updateMouseAimSmoothing(step);
+      const curInp = inp ?? readInput();
+      flight.advance(step, curInp);
+      chaseCam.update(engine.cam, flight, step, activeOrbit());
       handleEvents();
     }
     if (doRender) {
       resetBlurNext = true;
       renderGameFrame(step);
-      flight.advance(step, inp);
+      updateMouseAimSmoothing(step);
+      const curInp = inp ?? readInput();
+      flight.advance(step, curInp);
       handleEvents();
       renderGameFrame(step);
       updateHud();
       updateGatePointer();
+      syncAimGuide();
     }
   },
 };
 
 syncMuteIcons();
+syncModeButtons();
 renderBestBadge();

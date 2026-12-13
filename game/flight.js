@@ -93,7 +93,7 @@ export class Flight{
    this.flash=max(0,this.flash-dt*1.85);
    const kx=clamp(input.x||0,-1,1),ky=clamp(input.y||0,-1,1);
    let pre=this.t;
-   if(this.free&&this.t>=2.46)this.roam(dt,kx,ky);
+   if(this.free&&this.t>=2.46)this.roam(dt,kx,ky,!!input.slow);
    else {
     let rate=mix(1.09,.58,ease(1.52,2.36,this.t))+.43*ease(27,28.27,this.t);
     if(!this.free)rate*=1+.265*this.boost+.027*(this.combo-1);
@@ -122,8 +122,11 @@ export class Flight{
      const error=Math.hypot(delta.dot(gate.r),delta.dot(gate.u));
      this.resolve(gate,error);
     }
-    if(!this.free&&t>=30){
-     this.complete=true;this.events.push({type:'finish',won:this.collected>=GOAL})
+    if(!this.free&&t>=28.35){
+     this.courseDone=true;
+     this.events.push({type:'course_complete',won:this.collected>=GOAL});
+     this.enterFreeExplore();
+     return
     }
    }
    const d=last.distanceTo(this.world);
@@ -131,6 +134,33 @@ export class Flight{
    if(this.t>1.59)this.airtime+=dt;
    if(pre<1.55&&this.t>=1.55)this.events.push({type:'launch'});
    if(!this.free&&pre<28.265&&this.t>=28.265)this.events.push({type:'land'})
+ }
+ enterFreeExplore(){
+   // Seamlessly switch into endless 360° open-world flight with zero end-game stop!
+   this.free=true;
+   this.complete=false;
+   this.t=max(this.t,2.5);
+   const dir=this.track.dir.clone().normalize();
+   this.azimuth=Math.atan2(dir.x,-dir.z);
+   this.pitch=max(0.18,Math.asin(clamp(dir.y,-0.6,0.6)));
+   this.freeSpeed=max(24,this.speed);
+   this.world=this.world.clone();
+   this.world.y=max(this.world.y,height(this.world.x,-this.world.z)+6.5);
+ }
+ teleport(x,s,alt,azimuth=0){
+   this.free=true;
+   this.complete=false;
+   this.t=max(this.t,2.6);
+   const y=height(x,s)+alt;
+   this.world=V(x,y,-s);
+   this.azimuth=azimuth;
+   this.pitch=0;
+   this.turn=0;
+   this.freeSpeed=24;
+   const f=V(sin(azimuth),0,-cos(azimuth));
+   const r=f.clone().cross(up).normalize();
+   const u=r.clone().cross(f).normalize();
+   this.track={center:this.world,dir:f,r,u};
  }
  resolve(gate,error){
    gate.hitAt=this.elapsed;
@@ -150,37 +180,38 @@ export class Flight{
    this.score+=points;
    this.events.push({type:'pass',gate,center,trick,points,combo:this.combo,error});
  }
- roam(dt,kx,ky){
-   // Bounded free flight in a three-kilometre-wide piece of the painted world.
+ roam(dt,kx,ky,slow=false){
+   // Endless open-world 360° flight across a 3.3-kilometre painted mountain world!
    this.t+=dt*.78;
-   this.turn=damp(this.turn,kx*1.58,5.2,dt);
+   this.turn=damp(this.turn,kx*(slow?1.08:1.36),4.8,dt);
    this.azimuth+=this.turn*dt;
-   this.pitch=damp(this.pitch,ky*1.07,4.3,dt);
+   this.pitch=damp(this.pitch,ky*0.86,4.2,dt);
    const p=this.world.clone();
    const radius=Math.hypot(p.x,p.z+412);
-   this.edge=radius>1290;
+   this.edge=radius>1620;
    let inward=0;
    if(this.edge){
     let toCenter=Math.atan2(-p.x,p.z+412);
     let diff=toCenter-this.azimuth;
     let delta=Math.atan2(sin(diff),cos(diff));
-    inward=clamp(delta*2.5,-2.8,2.8)*ease(1290,1390,radius);
+    inward=clamp(delta*2.4,-2.6,2.6)*ease(1620,1780,radius);
     this.azimuth+=inward*dt
    }
-   let desired=28+this.boost*19-10*sin(this.pitch);
-   this.freeSpeed=damp(this.freeSpeed,desired,2.45,dt);
+   const baseSpeed=slow?12:27;
+   let desired=baseSpeed+this.boost*(slow?14:21)-(slow?4:10)*sin(this.pitch);
+   this.freeSpeed=damp(this.freeSpeed,desired,2.8,dt);
    let f=V(sin(this.azimuth)*cos(this.pitch),sin(this.pitch),-cos(this.azimuth)*cos(this.pitch));
    p.addScaledVector(f,this.freeSpeed*dt);
    const ground=height(p.x,-p.z);
    const ahead=height(p.x+f.x*8,-p.z-f.z*8);
    let alt=p.y-ground;
-   const canopy=ease(8,62,abs(p.x-route(-p.z)))*8.85;
-   const floor=max(ground+2.54,ahead+.18)+canopy;
-   if(p.y<floor+5)p.y+=dt*max(0,floor+5-p.y)*2.46;
-   p.y=clamp(p.y,floor,max(440,floor+22));
-   if(alt<4&&this.pitch<0)this.pitch*=Math.exp(-dt*5);
+   const canopy=ease(14,72,abs(p.x-route(-p.z)))*6.5;
+   const floor=max(ground+2.1,ahead+.18)+canopy;
+   if(p.y<floor+4.2)p.y+=dt*max(0,floor+4.2-p.y)*2.4;
+   p.y=clamp(p.y,floor,max(480,floor+28));
+   if(alt<3.5&&this.pitch<0)this.pitch*=Math.exp(-dt*5);
    this.bestHeight=max(this.bestHeight,p.y-ground);
-   this.steerL=damp(this.steerL,clamp((this.turn+inward)/1.58,-1,1),6.2,dt);
+   this.steerL=damp(this.steerL,clamp((this.turn+inward)/1.6,-1,1),6.2,dt);
    this.steerV=damp(this.steerV,ky,6.2,dt);
    this.world=p;
    this.track={center:p,dir:f,r:f.clone().cross(up).normalize(),u:V()};
